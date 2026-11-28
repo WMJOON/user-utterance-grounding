@@ -144,18 +144,19 @@ def _pl():
 
 
 def _resolve_denotes(pl, repo, entry, env, tasks):
-    """tasks 의 uug:denotes 를 그 저장소 워크플로 ABox 에서 읽어 t['resolved'] 로 붙인다(읽기 전용)."""
+    """tasks 의 uug:denotes 를 MSO 리졸버로 해석해 t['resolved'] = [(iri, 요약|None|UNAVAILABLE)] 로 붙인다(읽기 전용).
+    ABox 를 읽는 방법은 MSO(wf_resolve.py)가 안다. UUG 는 호출만 한다."""
     path = None
     if env and env.get("repo") == repo and env.get("path"):
         path = Path(env["path"])
     if path is None or not path.is_dir():
         path = pl.repo_path(entry)
-    graph = pl.workflow_graph(path) if path and Path(path).is_dir() else None
+    cache = {}
     out = []
     for t in tasks:
         t = dict(t)
         if t.get("denotes"):
-            t["resolved"] = [(iri, pl.resolve_denotes(graph, iri) if graph is not None else None)
+            t["resolved"] = [(iri, pl.describe(path, iri, cache) if path and Path(path).is_dir() else None)
                              for iri in t["denotes"]]
         out.append(t)
     return out
@@ -202,17 +203,13 @@ def _task_line(t):
     if not resolved:
         return f"- {t.get('id')}: {t.get('procedure')}" + (f" ({t.get('note')})" if t.get("note") else "")
     parts = []
-    for iri, r in resolved:
-        if r is None:
+    for iri, text in resolved:
+        if text == "unavailable":
+            parts.append(f"MSO 리졸버(wf_resolve.py, mso-workflow-design 스킬)를 찾지 못해 절차를 읽지 못함. 대상 IRI={iri}")
+        elif text is None:
             parts.append(f"워크플로 노드를 찾지 못함({iri}). 저장소 워크플로를 먼저 확인할 것")
-            continue
-        head = f"[{r['kind']}] {r.get('label') or iri}"
-        if r.get("workflow") and r["kind"] != "workflow":
-            head += f" (워크플로: {r['workflow']})"
-        body = f" — {r['instruction']}" if r.get("instruction") else ""
-        if r["kind"] == "workflow" and r.get("steps"):
-            body += " | 단계: " + " → ".join(st["label"] for st in r["steps"][:10])
-        parts.append(head + body)
+        else:
+            parts.append(text)
     return f"- {t.get('id')}: " + " | ".join(parts)
 
 

@@ -1,5 +1,16 @@
 # 변경 이력
 
+## v0.6.5 (2026-11-29) — 워크플로 해석은 MSO 리졸버가 맡고 UUG 는 호출만 한다
+
+> 작업어가 가리키는 워크플로 노드를 UUG 가 직접 읽으면 MSO ABox 형식(v0.6·v0.7, 하위 폴더, 흐름 순서, 판단 기준 문장)을 UUG 가 따로 알아야 해서 MSO 어휘가 바뀔 때마다 깨졌다. 해석을 MSO 스킬 팩으로 옮기고 UUG 는 `라벨 → IRI` 와 호출만 갖는다.
+
+- **MSO 리졸버 호출**: `[uug-task]` 안내의 절차 문구는 MSO 스킬 팩 `mso-workflow-design/scripts/wf_resolve.py` 가 만든다. 찾는 순서는 `MSO_WF_RESOLVE` 환경변수, `~/.claude/skills/mso-workflow-design/scripts/`, `~/.skill-repos/mso/skills/mso-workflow-design/scripts/` 이다. 호출은 프로세스 안에서 모듈로 하고 호출당 수십 ms 이다.
+- **점진적 주입**: 단일 실행 노드를 가리키면 그 노드의 절차까지, 워크플로를 가리키면 설명·흐름 순서의 단계 목록·첫 단계 절차만 주입하고 나머지 단계는 `wf_resolve.py resolve --repo <repo> --iri <워크플로 IRI> --step N` 으로 펼친다(MSO 의 요약 우선 원칙).
+- **MSO 가 없을 때**: 오류를 내지 않고 "MSO 리졸버를 찾지 못해 절차를 읽지 못함. 대상 IRI=…" 로 안내한다. `projects.yaml` 의 옛 `procedure` 폴백과 `projects.ttl` 이 없는 환경은 그대로 동작한다.
+- **`scripts/projects_to_ttl.py --check`**, **`projects_task.py add·find`** 도 같은 리졸버로 포인터를 검사·검색한다. `projects_task.py add-project` 를 추가했다.
+- **제거**: UUG 안의 ABox 읽기 코드(`workflow_graph`, `resolve_denotes`, 흐름 정렬)와 그 테스트. 같은 동작은 MSO 리졸버와 그 테스트가 갖는다.
+- 필요한 MSO: `wf_resolve.py` 를 포함한 `mso-workflow-design` 스킬.
+
 ## v0.6.4 (2026-11-29) — 다른 저장소 세팅을 위한 워크플로 해석 보강
 
 > 여러 저장소의 작업어를 저장소 워크플로에 연결하면서 드러난 해석 문제를 고친다. 전역 훅과 판정 동작은 바뀌지 않는다.

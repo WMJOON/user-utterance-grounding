@@ -44,3 +44,33 @@
 <https://mso.dev/id/memory/AD-01a222c0de5c> <https://mso.dev/ontology/work-memory#rationale> "저장소 워크플로를 가리키기만 하므로 저장소 변경 없이 UUG 쪽 TTL 만 추가, 추측 표현은 배제" .
 <https://mso.dev/id/memory/AD-01a222c0de5c> <https://mso.dev/ontology/work-memory#alternative> "전 저장소 일괄 추측 등록; 발화 데이터가 쌓일 때까지 보류" .
 <https://mso.dev/id/memory/AD-01a222c0de5c> <https://mso.dev/ontology/work-memory#confidence> <https://mso.dev/id/vocab/confidence/medium> .
+<https://mso.dev/id/memory/AD-01a222c7acfc> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://mso.dev/ontology/work-memory#Entry> .
+<https://mso.dev/id/memory/AD-01a222c7acfc> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://mso.dev/ontology/work-memory#AgentDecision> .
+<https://mso.dev/id/memory/AD-01a222c7acfc> <https://mso.dev/ontology/work-memory#entryId> "AD-01a222c7acfc" .
+<https://mso.dev/id/memory/AD-01a222c7acfc> <https://mso.dev/ontology/work-memory#typeName> "agent-decision" .
+<https://mso.dev/id/memory/AD-01a222c7acfc> <https://mso.dev/ontology/work-memory#description> "economy-analysis 를 UUG 프로젝트로 등록하고 작업 5개 세팅" .
+<https://mso.dev/id/memory/AD-01a222c7acfc> <https://mso.dev/ontology/work-memory#content> "사용자 지시(2026-11-29). economy-analysis 는 projects.yaml 에 없어 엄브렐러 서브모듈로만 인식되어(agent-vaults:economy-analysis) ground_task 가 작업을 찾지 못했다. projects.yaml 에 경로 설정(anchor agent_vaults, rel economy-analysis)을 추가하고, TTL 에 프로젝트(별칭 economy-analysis·economy·이코노미·경제분석, 키워드 재무제표·백필·서플라이체인·업종분류·팩터)와 작업 5개(dart-backfill, supply-chain, product-taxonomy, factor-analysis, section-slicing)를 추가했다. 별칭은 기억의 사용자 호칭('economy/이코노미/경제분석 = 이 레포')을 따랐다. 작업어 중 백필·서플라이체인·업종분류는 발화 기록(19건)에 근거, 팩터·슬라이싱·군집은 저장소 용어 기준이다. 추가 보완: projects_task add-project, 워크플로 안내 길이 상한(설명 280자·단계 700자)." .
+<https://mso.dev/id/memory/AD-01a222c7acfc> <https://mso.dev/ontology/work-memory#createdAt> "2026-11-28T15:30:41Z" .
+<https://mso.dev/id/memory/AD-01a222c7acfc> <https://mso.dev/ontology/work-memory#tag> "uug" .
+<https://mso.dev/id/memory/AD-01a222c7acfc> <https://mso.dev/ontology/work-memory#tag> "economy" .
+<https://mso.dev/id/memory/AD-01a222c7acfc> <https://mso.dev/ontology/work-memory#tag> "setup" .
+<https://mso.dev/id/memory/AD-01a222c7acfc> <https://mso.dev/ontology/work-memory#author> <https://mso.dev/id/agent/agent> .
+<https://mso.dev/id/memory/AD-01a222c7acfc> <https://mso.dev/ontology/work-memory#scope> <https://mso.dev/id/vocab/scope/repository> .
+<https://mso.dev/id/memory/AD-01a222c7acfc> <https://mso.dev/ontology/work-memory#rationale> "워크플로 설명이 충실해 저장소 변경 없이 연결 가능, 서브모듈 인식만으로는 작업 grounding 불가" .
+<https://mso.dev/id/memory/AD-01a222c7acfc> <https://mso.dev/ontology/work-memory#alternative> "서브모듈 이름 규칙 확장; 등록 없이 보류" .
+<https://mso.dev/id/memory/AD-01a222c7acfc> <https://mso.dev/ontology/work-memory#confidence> <https://mso.dev/id/vocab/confidence/medium> .
+<https://mso.dev/id/memory/AD-01a222cabe90> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://mso.dev/ontology/work-memory#Entry> .
+<https://mso.dev/id/memory/AD-01a222cabe90> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://mso.dev/ontology/work-memory#AgentDecision> .
+<https://mso.dev/id/memory/AD-01a222cabe90> <https://mso.dev/ontology/work-memory#entryId> "AD-01a222cabe90" .
+<https://mso.dev/id/memory/AD-01a222cabe90> <https://mso.dev/ontology/work-memory#typeName> "agent-decision" .
+<https://mso.dev/id/memory/AD-01a222cabe90> <https://mso.dev/ontology/work-memory#description> "UUG 연결용 워크플로 문구 보완 5건(VIO 2, KB 2, content-cms 4노드)을 worktree 브랜치에 적용" .
+<https://mso.dev/id/memory/AD-01a222cabe90> <https://mso.dev/ontology/work-memory#content> "사용자 승인(2026-11-29)으로 docs/proposals/2026-11-29-uug-workflow-gaps.md 의 1-1, 1-2, 2-1, 2-2, 3 을 각 저장소 worktree 브랜치에 적용했다: VIO workflow/gate-text-2026-11-29 (40b9432), KB workflow/raw-ingest-text-2026-11-29 (cd592009f), content-cms workflow/instruction-text-2026-11-29 (d0da63c). 모두 instruction/description 문구 추가이고 노드·엣지 변경은 없으며 workflow-shapes 위반은 변경 전후 0건이다. content-cms 에는 work-memory 디렉토리가 없어 승인 기록을 그 저장소에 못 남기고 여기에 둔다. content-cms 코드 확인 결과 운영 설정이 정적 발행(최대 13회)이라 노드 라벨 '최대 5회 재시도'와 decisionCriteria '6회 미만'이 어긋난다(미수정). UUG 보완: instruction 이 없는 판단 노드는 decisionCriteria 를 안내에 쓴다. 각 브랜치는 main 에 병합 전이라 UUG 는 아직 새 문구를 읽지 못한다." .
+<https://mso.dev/id/memory/AD-01a222cabe90> <https://mso.dev/ontology/work-memory#createdAt> "2026-11-28T15:34:02Z" .
+<https://mso.dev/id/memory/AD-01a222cabe90> <https://mso.dev/ontology/work-memory#tag> "uug" .
+<https://mso.dev/id/memory/AD-01a222cabe90> <https://mso.dev/ontology/work-memory#tag> "workflow" .
+<https://mso.dev/id/memory/AD-01a222cabe90> <https://mso.dev/ontology/work-memory#tag> "approval" .
+<https://mso.dev/id/memory/AD-01a222cabe90> <https://mso.dev/ontology/work-memory#author> <https://mso.dev/id/agent/agent> .
+<https://mso.dev/id/memory/AD-01a222cabe90> <https://mso.dev/ontology/work-memory#scope> <https://mso.dev/id/vocab/scope/repository> .
+<https://mso.dev/id/memory/AD-01a222cabe90> <https://mso.dev/ontology/work-memory#rationale> "UUG 안내의 절차 문구는 저장소 워크플로 노드에서 읽으므로 노드 문구가 정확해야 한다" .
+<https://mso.dev/id/memory/AD-01a222cabe90> <https://mso.dev/ontology/work-memory#alternative> "main 에 직접 수정; 일부 항목만 적용" .
+<https://mso.dev/id/memory/AD-01a222cabe90> <https://mso.dev/ontology/work-memory#confidence> <https://mso.dev/id/vocab/confidence/high> .
