@@ -26,7 +26,7 @@ PROJECT_NS = "https://uug.dev/instance/project/"
 TASK_NS = "https://uug.dev/instance/task/"
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
-WORKFLOW_GLOBS = ("agent-context/workflow/*.abox.ttl",)
+WORKFLOW_GLOBS = ("agent-context/workflow/**/*.abox.ttl",)  # 하위 폴더(evidence/, research/ 등)의 워크플로도 읽는다
 
 # 구분은 클래스 이름이 아니라 존재하는 타입으로 한다(v0.6 Step/Task, v0.7 Execution 모두 받는다).
 _KINDS = (
@@ -146,12 +146,47 @@ def repo_path(entry: dict | None, skill_dir: Path | None = None) -> Path | None:
 def workflow_graph(repo: Path) -> Graph:
     g = Graph()
     for pattern in WORKFLOW_GLOBS:
-        for f in sorted(Path(repo).glob(pattern)):
+        for f in sorted(Path(repo).glob(pattern)):  # ** 는 0개 이상의 디렉토리라 최상위 파일도 잡힌다
             try:
                 g.parse(f, format="turtle")
             except Exception:
                 continue
     return g
+
+
+def _flow_order(g: Graph, members: set) -> list:
+    """멤버 노드를 흐름 순서로 정렬한다: wf:next, 분기(wf:hasBranch→wf:gotoNode), 엣지(wf:from→wf:to)를 따라 시작점부터 BFS.
+    연결이 없거나 닿지 않는 노드는 IRI 순으로 뒤에 붙인다."""
+    succ: dict = {m: [] for m in members}
+    indeg = {m: 0 for m in members}
+
+    def link(a, b):
+        if a in succ and b in succ and b not in succ[a]:
+            succ[a].append(b)
+            indeg[b] += 1
+
+    for m in members:
+        for b in g.objects(m, WF.next):
+            link(m, b)
+        for br in g.objects(m, WF.hasBranch):
+            for b in g.objects(br, WF.gotoNode):
+                link(m, b)
+    for e in g.subjects(RDF.type, WF.Edge):
+        for a in g.objects(e, WF["from"]):
+            for b in g.objects(e, WF.to):
+                link(a, b)
+    # Start/End 같은 터미널이 멤버 밖이어도 엣지로 이어지므로, 멤버 간 연결만 쓰고 시작점은 진입 차수 0 인 노드로 잡는다.
+    order, seen = [], set()
+    queue = sorted((m for m in members if indeg[m] == 0), key=str)
+    while queue:
+        n = queue.pop(0)
+        if n in seen:
+            continue
+        seen.add(n)
+        order.append(n)
+        queue.extend(b for b in sorted(succ[n], key=str) if b not in seen)
+    order.extend(sorted((m for m in members if m not in seen), key=str))
+    return order
 
 
 def resolve_denotes(g: Graph, iri: str) -> dict | None:
@@ -166,12 +201,20 @@ def resolve_denotes(g: Graph, iri: str) -> dict | None:
             break
     label = g.value(node, WF.label)
     instruction = g.value(node, WF.instruction) or g.value(node, WF.description)
+    # 소속 워크플로: v0.6 은 workflow→node(wf:hasNode), v0.7 은 node→workflow(wf:inWorkflow). 둘 다 본다.
     workflow = None
-    for wf in g.subjects(WF.hasNode, node):
+    for wf in list(g.subjects(WF.hasNode, node)) + list(g.objects(node, WF.inWorkflow)):
         workflow = str(g.value(wf, WF.label) or wf)
         break
+    steps = []
+    if kind == "workflow":
+        members = set(g.objects(node, WF.hasNode)) | set(g.subjects(WF.inWorkflow, node))
+        for m in _flow_order(g, members):
+            if any((m, RDF.type, c) in g for c in (WF.Task, WF.Decision, WF.Eval, WF.Execution)):
+                steps.append({"label": str(g.value(m, WF.label) or m),
+                              "instruction": str(g.value(m, WF.instruction)) if g.value(m, WF.instruction) else None})
     return {"iri": iri, "kind": kind, "label": str(label) if label else None,
-            "instruction": str(instruction) if instruction else None, "workflow": workflow}
+            "instruction": str(instruction) if instruction else None, "workflow": workflow, "steps": steps}
 
 
 def check_denotes(lexicals: dict, projects: dict, skill_dir: Path | None = None) -> tuple[list[str], list[str]]:

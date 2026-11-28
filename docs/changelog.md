@@ -1,5 +1,14 @@
 # 변경 이력
 
+## v0.6.4 (2026-11-29) — 다른 저장소 세팅을 위한 워크플로 해석 보강
+
+> 여러 저장소의 작업어를 저장소 워크플로에 연결하면서 드러난 해석 문제를 고친다. 전역 훅과 판정 동작은 바뀌지 않는다.
+
+- **v0.7 워크플로의 소속 해석**: 노드가 `wf:inWorkflow` 로 워크플로를 가리키는 저장소에서도 소속 워크플로를 안내한다(v0.6 의 `wf:hasNode` 도 계속 읽는다).
+- **하위 폴더 워크플로 로딩**: `agent-context/workflow/` 아래 `evidence/`, `research/` 등 하위 폴더의 ABox 도 읽는다.
+- **워크플로 대상의 단계 안내**: `uug:denotes` 가 워크플로를 가리키면 `[uug-task]` 안내에 단계 목록을 붙인다. 순서는 IRI 순서가 아니라 흐름(`wf:next`, 분기, `wf:Edge`) 순서다. `wf:Execution` 도 단계로 센다.
+- **`scripts/projects_task.py`**: `instances/projects.ttl` 에 작업을 추가(`add`), 조회(`list`), 워크플로 후보 IRI 검색(`find`). denotes 가 저장소 워크플로에서 해석되지 않으면 거부하고, 표현이 겹치면 경고한다.
+
 ## v0.6.3 (2026-11-28) — 프로젝트 어휘를 TTL(SKOS 라벨)로, 작업어는 저장소 워크플로 노드를 가리킨다
 
 > RepositoryLexical·Keyword 가 `projects.yaml` 에 있고 TaskLexical 만 TTL 에 있어 어휘를 한 번에 질의할 수 없었다. 어휘를 SKOS 라벨로 모으고, 작업어가 저장소의 MSO 워크플로 노드를 가리키게 해서 절차·하네스·기억은 저장소에 두고 UUG 는 가져오는 역할만 한다.

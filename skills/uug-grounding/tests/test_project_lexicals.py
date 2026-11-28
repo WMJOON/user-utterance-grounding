@@ -103,3 +103,56 @@ def test_without_ttl_yaml_tasks_still_work(tmp_path, monkeypatch):
     projects = {"hub": {"tasks": [{"id": "x", "lexical": ["노션에 올려"], "procedure": "complete_content.py"}]}}
     env = {"repo": "hub", "path": str(tmp_path)}
     assert "complete_content.py" in cc.format_task(cc.ground_task("노션에 올려줘", env, projects), env)
+
+
+def test_v07_node_points_to_its_workflow_with_in_workflow(tmp_path):
+    repo = tmp_path / "r"
+    (repo / "agent-context" / "workflow").mkdir(parents=True)
+    wf, n = "https://example.org/r/workflow/research#workflow", "https://example.org/r/node/q"
+    (repo / "agent-context" / "workflow" / "w.abox.ttl").write_text(f"""
+@prefix wf: <https://mso.dev/ontology/workflow#> .
+<{wf}> a wf:Workflow ; wf:label "리서치" .
+<{n}> a wf:Node, wf:Execution, wf:Task ; wf:label "범위 확정" ; wf:instruction "질문을 좁힌다" ; wf:inWorkflow <{wf}> .
+""", encoding="utf-8")
+    r = pl.resolve_denotes(pl.workflow_graph(repo), n)
+    assert r["kind"] == "execution-task" and r["workflow"] == "리서치"
+
+
+def test_workflow_target_lists_its_steps_in_guidance(tmp_path, monkeypatch):
+    ttl, projects = _write(tmp_path)
+    repo = tmp_path / "hub"
+    n2 = "https://mso.dev/ontology/workflow#node/d/s-040"
+    (repo / "agent-context" / "workflow" / "sub").mkdir()
+    (repo / "agent-context" / "workflow" / "sub" / "x.abox.ttl").write_text(f"""
+@prefix wf: <https://mso.dev/ontology/workflow#> .
+<{WFLOW}> wf:hasNode <{n2}> .
+<{n2}> a wf:Node, wf:Execution ; wf:label "VIO 요청" ; wf:inWorkflow <{WFLOW}> .
+""", encoding="utf-8")  # 하위 폴더의 ABox 도 읽고, Execution 도 단계로 센다
+    from rdflib import URIRef
+    ttl.write_text(ttl.read_text(encoding="utf-8") + f"""
+<{pl.task_iri('hub', 'flow')}> <http://www.w3.org/2004/02/skos/core#broader> <https://uug.dev/ontology/RepositoryTask> ;
+    <http://www.w3.org/2004/02/skos/core#prefLabel> "전체 흐름"@ko ; <http://www.w3.org/2004/02/skos/core#notation> "flow" ;
+    <https://uug.dev/ontology/inRepository> <{pl.project_iri('hub')}> ;
+    <https://uug.dev/ontology/denotes> <{WFLOW}> .
+""", encoding="utf-8")
+    cc = _contract(tmp_path, monkeypatch, ttl)
+    env = {"repo": "hub", "path": str(tmp_path / "hub")}
+    msg = cc.format_task(cc.ground_task("전체 흐름 보여줘", env, projects), env)
+    assert "[workflow] 배달 rail" in msg and "단계:" in msg and "VIO 요청" in msg and "Notion 글 업로드" in msg
+
+
+def test_steps_follow_flow_order_not_iri_order(tmp_path):
+    repo = tmp_path / "r"
+    (repo / "agent-context" / "workflow").mkdir(parents=True)
+    wf = "https://example.org/r/workflow/f#workflow"
+    a, b, c = (f"https://example.org/r/node/{x}" for x in ("z-first", "m-second", "a-third"))
+    (repo / "agent-context" / "workflow" / "w.abox.ttl").write_text(f"""
+@prefix wf: <https://mso.dev/ontology/workflow#> .
+<{wf}> a wf:Workflow ; wf:label "흐름" .
+<{a}> a wf:Node, wf:Task ; wf:label "첫째" ; wf:inWorkflow <{wf}> ; wf:next <{b}> .
+<{b}> a wf:Node, wf:Task ; wf:label "둘째" ; wf:inWorkflow <{wf}> .
+<{c}> a wf:Node, wf:Task ; wf:label "셋째" ; wf:inWorkflow <{wf}> .
+<https://example.org/r/e1> a wf:Edge, wf:Rail ; wf:from <{b}> ; wf:to <{c}> .
+""", encoding="utf-8")
+    r = pl.resolve_denotes(pl.workflow_graph(repo), wf)
+    assert [s["label"] for s in r["steps"]] == ["첫째", "둘째", "셋째"]  # IRI 순서(a-third, m-second, z-first)와 다르다

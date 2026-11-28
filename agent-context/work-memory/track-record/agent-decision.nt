@@ -29,3 +29,18 @@
 <https://mso.dev/id/memory/AD-01a222a78946> <https://mso.dev/ontology/work-memory#rationale> "한 번의 SPARQL 로 라벨→작업→워크플로 종류를 얻고, 절차 중복(YAML 문자열)을 제거" .
 <https://mso.dev/id/memory/AD-01a222a78946> <https://mso.dev/ontology/work-memory#alternative> "YAML 유지; 훅 직접 수정; PyOxigraph 도입" .
 <https://mso.dev/id/memory/AD-01a222a78946> <https://mso.dev/ontology/work-memory#confidence> <https://mso.dev/id/vocab/confidence/medium> .
+<https://mso.dev/id/memory/AD-01a222c0de5c> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://mso.dev/ontology/work-memory#Entry> .
+<https://mso.dev/id/memory/AD-01a222c0de5c> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://mso.dev/ontology/work-memory#AgentDecision> .
+<https://mso.dev/id/memory/AD-01a222c0de5c> <https://mso.dev/ontology/work-memory#entryId> "AD-01a222c0de5c" .
+<https://mso.dev/id/memory/AD-01a222c0de5c> <https://mso.dev/ontology/work-memory#typeName> "agent-decision" .
+<https://mso.dev/id/memory/AD-01a222c0de5c> <https://mso.dev/ontology/work-memory#description> "다른 저장소 6곳에 repository task 를 TTL 로 세팅 (KB, korean-tax, content-cms, trend-radar, VIO, toolkit-forge)" .
+<https://mso.dev/id/memory/AD-01a222c0de5c> <https://mso.dev/ontology/work-memory#content> "사용자 지시(2026-11-29): kb, korean-tax 순으로 다른 저장소의 UUG 세팅을 전부 진행. 저장소 워크플로 ABox 를 읽어 작업 28개·표현 74개를 instances/projects.ttl(비공개)에 추가했다. 작업어는 발화 기록 적중(KB)과 저장소 자체 용어(워크플로 이름·CLAUDE.md 문구)에서만 정했고, 기록이 없는 표현은 추측하지 않았다. 전 표현을 발화 코퍼스(원문 복원 397건)에 대어 오탐 0건을 확인(라벨이 UUG 자체 판정이라 순환 편향 있음). 저장소 간 겹침은 '원문 수집' ~ '법령 원문 수집' 1건(컨텍스트 우선). 보완한 UUG 코드: 하위 폴더 워크플로 로딩, wf:inWorkflow, 워크플로 대상 단계 안내, scripts/projects_task.py. 미세팅: personal-site(허브 '사이트 발행'과 모호), agent-vaults(워크플로 라벨 없음), twc-strategy-copilot(33개 워크플로, 별도 세션), MSO·UUG(워크플로 ABox 없음), twc-chatbot·twc-data-analysis(이 머신에 경로 없음)." .
+<https://mso.dev/id/memory/AD-01a222c0de5c> <https://mso.dev/ontology/work-memory#createdAt> "2026-11-28T15:23:14Z" .
+<https://mso.dev/id/memory/AD-01a222c0de5c> <https://mso.dev/ontology/work-memory#tag> "uug" .
+<https://mso.dev/id/memory/AD-01a222c0de5c> <https://mso.dev/ontology/work-memory#tag> "tasks" .
+<https://mso.dev/id/memory/AD-01a222c0de5c> <https://mso.dev/ontology/work-memory#tag> "setup" .
+<https://mso.dev/id/memory/AD-01a222c0de5c> <https://mso.dev/ontology/work-memory#author> <https://mso.dev/id/agent/agent> .
+<https://mso.dev/id/memory/AD-01a222c0de5c> <https://mso.dev/ontology/work-memory#scope> <https://mso.dev/id/vocab/scope/repository> .
+<https://mso.dev/id/memory/AD-01a222c0de5c> <https://mso.dev/ontology/work-memory#rationale> "저장소 워크플로를 가리키기만 하므로 저장소 변경 없이 UUG 쪽 TTL 만 추가, 추측 표현은 배제" .
+<https://mso.dev/id/memory/AD-01a222c0de5c> <https://mso.dev/ontology/work-memory#alternative> "전 저장소 일괄 추측 등록; 발화 데이터가 쌓일 때까지 보류" .
+<https://mso.dev/id/memory/AD-01a222c0de5c> <https://mso.dev/ontology/work-memory#confidence> <https://mso.dev/id/vocab/confidence/medium> .

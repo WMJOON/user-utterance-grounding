@@ -209,7 +209,10 @@ def _task_line(t):
         head = f"[{r['kind']}] {r.get('label') or iri}"
         if r.get("workflow") and r["kind"] != "workflow":
             head += f" (워크플로: {r['workflow']})"
-        parts.append(head + (f" — {r['instruction']}" if r.get("instruction") else ""))
+        body = f" — {r['instruction']}" if r.get("instruction") else ""
+        if r["kind"] == "workflow" and r.get("steps"):
+            body += " | 단계: " + " → ".join(st["label"] for st in r["steps"][:10])
+        parts.append(head + body)
     return f"- {t.get('id')}: " + " | ".join(parts)
 
 
