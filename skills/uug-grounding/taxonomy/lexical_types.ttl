@@ -26,7 +26,7 @@ uug:TaskLexical a skos:Concept ; skos:topConceptOf uug:LexicalTypeScheme ;
     skos:note "v0.5.0 의 :WorkTerm. 판정 우선순위 2순위. 개별 어휘는 uug:WorkTermScheme 에 둔다." ;
     rdfs:seeAlso uug:WorkTermScheme .
 
-# ── 프로젝트 어휘 인스턴스(instances/projects.ttl)에서 쓰는 어휘 (v0.7.0) ──
+# ── 프로젝트 어휘 인스턴스(instances/projects.ttl)에서 쓰는 어휘 (v0.6.3) ──
 # 프로젝트: skos:broader uug:Project. prefLabel=id, altLabel=별칭(RepositoryLexical), hiddenLabel=키워드(Keyword), uug:tag=태그.
 # repository task: skos:broader uug:RepositoryTask. prefLabel·altLabel=작업어(TaskLexical), skos:notation=task id,
 #   uug:inRepository=프로젝트, uug:denotes=그 저장소 MSO 워크플로 ABox 의 노드/워크플로 IRI.
