@@ -156,3 +156,19 @@ def test_steps_follow_flow_order_not_iri_order(tmp_path):
 """, encoding="utf-8")
     r = pl.resolve_denotes(pl.workflow_graph(repo), wf)
     assert [s["label"] for s in r["steps"]] == ["첫째", "둘째", "셋째"]  # IRI 순서(a-third, m-second, z-first)와 다르다
+
+
+def test_long_workflow_description_is_truncated_in_guidance(tmp_path, monkeypatch):
+    ttl, projects = _write(tmp_path)
+    wf_file = tmp_path / "hub" / "agent-context" / "workflow" / "w.abox.ttl"
+    wf_file.write_text(wf_file.read_text(encoding="utf-8").replace(
+        'wf:label "배달 rail"', 'wf:label "배달 rail" ; wf:description "' + "긴 설명 " * 200 + '"'), encoding="utf-8")
+    ttl.write_text(ttl.read_text(encoding="utf-8") + f"""
+<{pl.task_iri('hub', 'flow')}> <http://www.w3.org/2004/02/skos/core#broader> <https://uug.dev/ontology/RepositoryTask> ;
+    <http://www.w3.org/2004/02/skos/core#prefLabel> "전체 흐름"@ko ; <http://www.w3.org/2004/02/skos/core#notation> "flow" ;
+    <https://uug.dev/ontology/inRepository> <{pl.project_iri('hub')}> ; <https://uug.dev/ontology/denotes> <{WFLOW}> .
+""", encoding="utf-8")
+    cc = _contract(tmp_path, monkeypatch, ttl)
+    env = {"repo": "hub", "path": str(tmp_path / "hub")}
+    msg = cc.format_task(cc.ground_task("전체 흐름 보여줘", env, projects), env)
+    assert "전문은 저장소 워크플로" in msg and len(msg) < 1200

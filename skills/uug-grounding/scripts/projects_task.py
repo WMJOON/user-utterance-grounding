@@ -2,6 +2,7 @@
 """instances/projects.ttl 에 repository task 를 추가·조회·검증한다 (TTL 이 어휘의 정본이다).
 
   python3 scripts/projects_task.py add PROJECT TASK_ID --lexical "표현" [--lexical ...] --denotes IRI [--denotes ...]
+  python3 scripts/projects_task.py add-project PROJECT [--alias A ...] [--keyword K ...] [--tag T ...]
   python3 scripts/projects_task.py list [PROJECT]
   python3 scripts/projects_task.py find "워크플로 라벨 일부" PROJECT     # 저장소 워크플로에서 denotes 후보 IRI 찾기
 
@@ -62,6 +63,25 @@ def cmd_add(a):
     print(f"added {a.project}/{a.task_id} ({len(a.lexical)} 표현, {len(a.denotes)} denotes)")
 
 
+def cmd_add_project(a):
+    lex = pl.load_lexicals()
+    if a.project in lex:
+        raise SystemExit(f"이미 있는 프로젝트: {a.project}")
+    if a.project not in _projects():
+        raise SystemExit(f"projects.yaml 에 경로 설정이 없음: {a.project} (anchor·rel 을 먼저 등록)")
+    lines = [f"\n<{pl.project_iri(a.project)}> skos:broader uug:Project ;", f"    skos:prefLabel \"{a.project}\""]
+    if a.alias:
+        lines.append("    ; skos:altLabel " + ", ".join(lit(x) for x in a.alias))
+    if a.keyword:
+        lines.append("    ; skos:hiddenLabel " + ", ".join(lit(x) for x in a.keyword))
+    if a.tag:
+        lines.append("    ; uug:tag " + ", ".join(lit(x) for x in a.tag))
+    lines[-1] += " ."
+    path = pl.ttl_path()
+    path.write_text(path.read_text(encoding="utf-8").rstrip("\n") + "\n" + "\n".join(lines) + "\n", encoding="utf-8")
+    print(f"added project {a.project} ({len(a.alias)} 별칭, {len(a.keyword)} 키워드)")
+
+
 def cmd_list(a):
     for name, v in pl.load_lexicals().items():
         if a.project and name != a.project:
@@ -87,6 +107,9 @@ def main():
     p = sub.add_parser("add"); p.add_argument("project"); p.add_argument("task_id")
     p.add_argument("--lexical", action="append", required=True); p.add_argument("--denotes", action="append", required=True)
     p.set_defaults(fn=cmd_add)
+    p = sub.add_parser("add-project"); p.add_argument("project")
+    p.add_argument("--alias", action="append", default=[]); p.add_argument("--keyword", action="append", default=[])
+    p.add_argument("--tag", action="append", default=[]); p.set_defaults(fn=cmd_add_project)
     p = sub.add_parser("list"); p.add_argument("project", nargs="?"); p.set_defaults(fn=cmd_list)
     p = sub.add_parser("find"); p.add_argument("text"); p.add_argument("project"); p.set_defaults(fn=cmd_find)
     a = ap.parse_args()

@@ -209,7 +209,11 @@ def _task_line(t):
         head = f"[{r['kind']}] {r.get('label') or iri}"
         if r.get("workflow") and r["kind"] != "workflow":
             head += f" (워크플로: {r['workflow']})"
-        body = f" — {r['instruction']}" if r.get("instruction") else ""
+        limit = 280 if r["kind"] == "workflow" else 700   # 매 프롬프트에 붙으므로 길이를 제한한다
+        text = (r.get("instruction") or "")
+        if len(text) > limit:
+            text = text[:limit].rstrip() + "…(전문은 저장소 워크플로)"
+        body = f" — {text}" if text else ""
         if r["kind"] == "workflow" and r.get("steps"):
             body += " | 단계: " + " → ".join(st["label"] for st in r["steps"][:10])
         parts.append(head + body)
