@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -130,28 +131,93 @@ def _match_tasks(utterance, tasks):
     return [t for t in (tasks or []) if any(_norm(w) and _norm(w) in u for w in t.get("lexical") or [])]
 
 
+def _pl():
+    """src/project_lexicals (TTL 어휘). 실패하면 None — YAML tasks 로 폴백한다."""
+    try:
+        src = str(Path(__file__).resolve().parent.parent / "src")
+        if src not in sys.path:
+            sys.path.insert(0, src)
+        import project_lexicals
+        return project_lexicals
+    except Exception:
+        return None
+
+
+def _resolve_denotes(pl, repo, entry, env, tasks):
+    """tasks 의 uug:denotes 를 그 저장소 워크플로 ABox 에서 읽어 t['resolved'] 로 붙인다(읽기 전용)."""
+    path = None
+    if env and env.get("repo") == repo and env.get("path"):
+        path = Path(env["path"])
+    if path is None or not path.is_dir():
+        path = pl.repo_path(entry)
+    graph = pl.workflow_graph(path) if path and Path(path).is_dir() else None
+    out = []
+    for t in tasks:
+        t = dict(t)
+        if t.get("denotes"):
+            t["resolved"] = [(iri, pl.resolve_denotes(graph, iri) if graph is not None else None)
+                             for iri in t["denotes"]]
+        out.append(t)
+    return out
+
+
 def ground_task(utterance, env, projects):
-    """context-repository 기준 repository task 를 찾는다. 반환: (kind, repo, tasks) 또는 None."""
+    """context-repository 기준 repository task 를 찾는다. 반환: (kind, repo, tasks) 또는 None.
+
+    instances/projects.ttl 이 있으면 그 어휘(SKOS 라벨)가 YAML 의 aliases·keywords·tasks 를 덮고,
+    task 는 uug:denotes 로 그 저장소 워크플로 노드를 가리킨다. 없으면 YAML tasks 를 그대로 쓴다."""
+    pl = _pl()
+    if pl is not None:
+        try:
+            lex = pl.load_lexicals()
+            if lex:
+                projects = pl.overlay(projects, lex)
+        except Exception:
+            pass
     env_repo = (env or {}).get("repo")
+    result = None
     if env_repo:
         hits = _match_tasks(utterance, (projects.get(env_repo) or {}).get("tasks"))
         if hits:
-            return ("grounded", env_repo, hits)
-    owners = [(name, _match_tasks(utterance, (p or {}).get("tasks")))
-              for name, p in (projects or {}).items() if name != env_repo]
-    owners = [(n, h) for n, h in owners if h]
-    if len(owners) == 1:
-        return ("switch", owners[0][0], owners[0][1])
-    return None
+            result = ("grounded", env_repo, hits)
+    if result is None:
+        owners = [(name, _match_tasks(utterance, (p or {}).get("tasks")))
+                  for name, p in (projects or {}).items() if name != env_repo]
+        owners = [(n, h) for n, h in owners if h]
+        if len(owners) == 1:
+            result = ("switch", owners[0][0], owners[0][1])
+    if result is None:
+        return None
+    kind, repo, tasks = result
+    if pl is not None:
+        try:
+            tasks = _resolve_denotes(pl, repo, projects.get(repo), env, tasks)
+        except Exception:
+            pass
+    return (kind, repo, tasks)
+
+
+def _task_line(t):
+    resolved = t.get("resolved")
+    if not resolved:
+        return f"- {t.get('id')}: {t.get('procedure')}" + (f" ({t.get('note')})" if t.get("note") else "")
+    parts = []
+    for iri, r in resolved:
+        if r is None:
+            parts.append(f"워크플로 노드를 찾지 못함({iri}). 저장소 워크플로를 먼저 확인할 것")
+            continue
+        head = f"[{r['kind']}] {r.get('label') or iri}"
+        if r.get("workflow") and r["kind"] != "workflow":
+            head += f" (워크플로: {r['workflow']})"
+        parts.append(head + (f" — {r['instruction']}" if r.get("instruction") else ""))
+    return f"- {t.get('id')}: " + " | ".join(parts)
 
 
 def format_task(result, env=None):
     if not result:
         return None
     kind, repo, tasks = result
-    lines = []
-    for t in tasks:
-        lines.append(f"- {t.get('id')}: {t.get('procedure')}" + (f" ({t.get('note')})" if t.get("note") else ""))
+    lines = [_task_line(t) for t in tasks]
     if kind == "grounded":
         return (f"[uug-task] context-repository={repo} — 이 발화의 작업어는 이 저장소의 절차를 가리킨다. "
                 f"일반 도구로 직접 처리하지 말고 아래 절차를 따를 것.\n" + "\n".join(lines))

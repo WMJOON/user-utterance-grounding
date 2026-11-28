@@ -90,7 +90,17 @@ def load_anchors():
 
 
 def load_projects():
-    return _load_yaml(PROJECTS, {}) or {}
+    """projects.yaml(경로·실행 설정) 위에 instances/projects.ttl 의 어휘(SKOS 라벨)를 덮는다. TTL 이 없으면 YAML 그대로."""
+    projects = _load_yaml(PROJECTS, {}) or {}
+    try:
+        sys.path.insert(0, str(SKILL_DIR / "src"))
+        import project_lexicals
+        lex = project_lexicals.load_lexicals()
+        if lex:
+            projects = project_lexicals.overlay(projects, lex)
+    except Exception as e:  # TTL 이 깨져도 YAML 로 계속 동작한다
+        print(f"[warn] projects.ttl 어휘 로드 실패, YAML 사용: {e!r}", file=sys.stderr)
+    return projects
 
 
 def present_projects(projects, anchors):
