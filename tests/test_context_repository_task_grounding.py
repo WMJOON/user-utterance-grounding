@@ -22,6 +22,7 @@ PROJECTS = {
 def _load(tmp_path, monkeypatch):
     monkeypatch.setenv("UUG_CONTEXT_REPOSITORY_STATE", str(tmp_path / "env.json"))
     monkeypatch.setenv("UUG_TARGET_RULES_STATE", str(tmp_path / "rules.json"))
+    monkeypatch.setenv("UUG_PROJECTS_TTL", str(tmp_path / "none.ttl"))  # 실제 instances/projects.ttl 에 의존하지 않는다
     spec = importlib.util.spec_from_file_location("cc", HOOK)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)

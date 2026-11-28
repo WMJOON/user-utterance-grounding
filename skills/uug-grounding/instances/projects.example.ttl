@@ -1,0 +1,23 @@
+@prefix uug:  <https://uug.dev/ontology/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+
+# projects.ttl 템플릿 — instances/projects.ttl 로 복사하고 본인 프로젝트로 바꾼다(비공개, gitignore).
+# `python3 scripts/projects_to_ttl.py --denotes denotes.yaml` 로 projects.yaml 에서 생성할 수도 있다.
+# 라벨이 어휘다. 경로·실행 설정(anchor, rel, intent_registry, dispatch)은 projects.yaml 에 남는다.
+#   prefLabel  = 프로젝트 id
+#   altLabel   = 프로젝트를 직접 부르는 별칭 (RepositoryLexical, 확정)
+#   hiddenLabel = 주제를 암시하는 키워드 (Keyword, 추정)
+
+<https://uug.dev/instance/project/my-main-repo> skos:broader uug:Project ;
+    skos:prefLabel "my-main-repo" ;
+    skos:altLabel "main repo"@en, "메인 레포"@ko ;
+    skos:hiddenLabel "메인"@ko, "배포"@ko .
+
+# repository task: 작업어(TaskLexical)가 그 저장소 MSO 워크플로의 노드를 가리킨다.
+# 절차 본문·하네스는 저장소의 wf:instruction 에 있다. 대응 노드가 아직 없으면 uug:denotes 대신 skos:scopeNote 로 임시 보존한다.
+<https://uug.dev/instance/task/my-main-repo/release> skos:broader uug:RepositoryTask ;
+    skos:prefLabel "릴리즈해"@ko ;
+    skos:altLabel "배포해"@ko ;
+    skos:notation "release" ;
+    uug:inRepository <https://uug.dev/instance/project/my-main-repo> ;
+    uug:denotes <https://mso.dev/ontology/workflow#node/release/rel-s-010> .

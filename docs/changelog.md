@@ -1,5 +1,15 @@
 # 변경 이력
 
+## v0.6.3 (2026-11-28) — 프로젝트 어휘를 TTL(SKOS 라벨)로, 작업어는 저장소 워크플로 노드를 가리킨다
+
+> RepositoryLexical·Keyword 가 `projects.yaml` 에 있고 TaskLexical 만 TTL 에 있어 어휘를 한 번에 질의할 수 없었다. 어휘를 SKOS 라벨로 모으고, 작업어가 저장소의 MSO 워크플로 노드를 가리키게 해서 절차·하네스·기억은 저장소에 두고 UUG 는 가져오는 역할만 한다.
+
+- **프로젝트 어휘 TTL**: `instances/projects.ttl`(비공개). 프로젝트는 `skos:prefLabel`=id, `skos:altLabel`=별칭(RepositoryLexical, 확정), `skos:hiddenLabel`=키워드(Keyword, 추정). 템플릿 `instances/projects.example.ttl`, 생성기 `scripts/projects_to_ttl.py`.
+- **repository task**: `skos:broader uug:RepositoryTask`, 작업어는 prefLabel·altLabel, `uug:inRepository`, `uug:denotes`. `uug:denotes` 는 그 저장소 `agent-context/workflow/*.abox.ttl` 의 워크플로·노드 IRI 다.
+- **절차는 저장소에서 읽는다**: `[uug-task]` 안내의 절차 문구가 `projects.yaml` 의 `procedure`·`note` 문자열이 아니라 denotes 대상의 `wf:label`·`wf:instruction` 이다. 대상의 종류(`workflow`/`execution-task`/`decision`/`eval`)는 타입으로 판별한다. 대상이 저장소에 없으면 그 사실을 안내한다.
+- **검증**: `python3 scripts/projects_to_ttl.py --check` 가 모든 denotes 를 저장소 워크플로에서 해석한다(끊긴 포인터는 오류, denotes 없는 task 는 경고).
+- **호환**: `instances/projects.ttl` 이 없으면 `projects.yaml` 만으로 v0.6.2 와 같이 동작한다. 경로·실행 설정(`anchor`, `rel`, `intent_registry`, `dispatch`)은 YAML 에 남는다. 전역 훅은 바뀌지 않았다.
+
 ## v0.6.2 (2026-11-28) — 어휘 유형 이름 정리 (동작 변경 없음)
 
 - v0.5.0 설계의 `:ProjectName` 을 `:RepositoryLexical`, `:WorkTerm` 을 `:TaskLexical` 로 부른다. v0.6.0 글·릴리스 노트의 repository lexical / task lexical 과 맞추기 위함이다.

@@ -25,3 +25,17 @@ uug:TaskLexical a skos:Concept ; skos:topConceptOf uug:LexicalTypeScheme ;
     skos:definition "작업을 가리키는 말(리서치·정리·노션에 올려 등). 학습한 어휘→레포 빈도로 저장소를 추정하고, v0.6.0 부터는 context-repository 와 합쳐 그 저장소의 절차(repository task)를 찾는 데도 쓴다. 확정 지칭어로는 쓰지 않는다." ;
     skos:note "v0.5.0 의 :WorkTerm. 판정 우선순위 2순위. 개별 어휘는 uug:WorkTermScheme 에 둔다." ;
     rdfs:seeAlso uug:WorkTermScheme .
+
+# ── 프로젝트 어휘 인스턴스(instances/projects.ttl)에서 쓰는 어휘 (v0.6.3) ──
+# 프로젝트: skos:broader uug:Project. prefLabel=id, altLabel=별칭(RepositoryLexical), hiddenLabel=키워드(Keyword), uug:tag=태그.
+# repository task: skos:broader uug:RepositoryTask. prefLabel·altLabel=작업어(TaskLexical), skos:notation=task id,
+#   uug:inRepository=프로젝트, uug:denotes=그 저장소 MSO 워크플로 ABox 의 노드/워크플로 IRI.
+# 인스턴스에 skos:inScheme 를 쓰지 않는다(vocab_shapes 가 작업어휘 facet 을 요구한다).
+uug:RepositoryTask a skos:Concept ; skos:prefLabel "repository task"@en ;
+    skos:definition "저장소가 정한 절차(워크플로 노드 또는 워크플로)를 가리키는 작업어의 상위 개념. 절차 본문·하네스·기억은 저장소에 있고 UUG 는 uug:denotes 로 가리키기만 한다." .
+
+uug:inRepository a rdfs:Property ; rdfs:range uug:Project ;
+    rdfs:comment "이 repository task 가 속한 프로젝트(저장소)." .
+uug:denotes a rdfs:Property ;
+    rdfs:comment "작업어가 가리키는 저장소 워크플로 ABox 의 노드 또는 워크플로 IRI(wf:Workflow | wf:Task | wf:Decision ...). 대상의 종류는 타입으로 판별한다." .
+uug:tag a rdfs:Property ; rdfs:comment "프로젝트 분류 태그(선택)." .
