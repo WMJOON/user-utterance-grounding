@@ -1,5 +1,14 @@
 # 변경 이력
 
+## v0.6.6 (2026-11-29) — 유사 발화 임베딩을 EmbeddingGemma 2 로 교체
+
+> `uug-pattern-analytics` 의 유사 발화 색인이 쓰는 임베딩을 bge-m3(1024d)에서 상주 서버의 EmbeddingGemma 2(768d)로 바꾼다(2026-10-10 결정). 판정 규칙과 `[uug-task]` 안내는 바뀌지 않는다.
+
+- **임베딩**: 상주 서버(OpenAI 호환 API)의 `embeddinggemma-2` 를 `task=similarity` 접두어로 쓴다(색인과 질의 양쪽에 같은 접두어). 기본 URL 은 `http://127.0.0.1:1235/v1/embeddings` 이고 `UUG_EMBED_URL` → `~/.local/share/uug/embedding-url` → 기본값 순으로 고른다. 이 프로세스에서 모델 가중치를 올리지 않는다.
+- **임계값**: EmbeddingGemma 2 는 코사인이 전반적으로 높아 `MIN_SIM` 을 0.55 에서 0.86 으로 올렸고 환경변수 `UUG_MIN_SIM` 으로 바꿀 수 있다. 347건 LOO 로 보정했고 bge-m3 와 비슷한 수준이다(`prev→knn` 78% 대 77%, 모호 키워드 84% 대 77%).
+- **색인**: zvec 한 번 쓰기 상한(1024건)을 넘지 않도록 1000건씩 나눠 쓴다.
+- **재색인 필요**: 벡터 차원이 1024 에서 768 로 바뀌어 기존 유사 발화 색인(`~/.local/share/uug/zvec-utterances`)과 호환되지 않는다. 업그레이드 뒤 `similar.py index` 로 다시 만들어야 한다. 임베딩 서버가 없으면 `locate --similar` 는 유사 발화 신호 없이 동작한다(`EmbeddingUnavailable`).
+
 ## v0.6.5 (2026-11-29) — 워크플로 해석은 MSO 리졸버가 맡고 UUG 는 호출만 한다
 
 > 작업어가 가리키는 워크플로 노드를 UUG 가 직접 읽으면 MSO ABox 형식(v0.6·v0.7, 하위 폴더, 흐름 순서, 판단 기준 문장)을 UUG 가 따로 알아야 해서 MSO 어휘가 바뀔 때마다 깨졌다. 해석을 MSO 스킬 팩으로 옮기고 UUG 는 `라벨 → IRI` 와 호출만 갖는다.

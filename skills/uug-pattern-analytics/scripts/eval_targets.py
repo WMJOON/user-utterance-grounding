@@ -3,7 +3,7 @@
 
 정답: tag_targets.py 가 '작업 경로'로 확정한 발화 (target_via ∈ {work, utterance+work}).
 방식:
-  knn          bge-m3(omlx) 유사 발화 top-k 의 타깃 가중합                 (현재 locate --similar)
+  knn          EmbeddingGemma 2(상주 서버) 유사 발화 top-k 의 타깃 가중합                 (현재 locate --similar)
   prev         같은 세션 직전 발화의 타깃 (연속성)
   knn+prev     knn 점수에 직전 타깃 보너스 λ
   rerank       knn top-N 이웃을 cross-encoder(bge-reranker-v2-m3)로 재채점 후 가중합
@@ -26,7 +26,8 @@ import tag_targets  # noqa: E402
 
 KMAP = tag_targets.SKILL_DIR / "workspace" / "keyword-map.json"
 RERANKER = "BAAI/bge-reranker-v2-m3"
-K, N_RERANK, MIN_SIM = 15, 30, 0.55
+import os
+K, N_RERANK, MIN_SIM = 15, 30, float(os.environ.get("UUG_MIN_SIM", "0.86"))
 
 
 def load():

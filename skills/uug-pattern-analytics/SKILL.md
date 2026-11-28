@@ -10,7 +10,7 @@ description: >
   다음 상황에서 사용한다: (1) 발화 모음에서 반복 워크플로우·마찰 탐지,
   (2) intent 사용 빈도 측정, (3) UP 후보 추출 → uug-user-memory 기록,
   (4) 트랜스크립트 발화별 타깃 태깅(원문 미저장)·tacit 키워드 분포(keyword_map)·작업어휘 빈도(vocab_map)·
-  유사 발화 색인(zvec + bge-m3) — ug locate/infer 의 학습 산출물, (5) 추론 방식 LOO 평가.
+  유사 발화 색인(zvec + EmbeddingGemma 2) — ug locate/infer 의 학습 산출물, (5) 추론 방식 LOO 평가.
 ---
 
 # uug-pattern-analytics
@@ -66,7 +66,7 @@ V=~/.local/share/uug/venv/bin/python
 $V scripts/similar.py index              # 타깃 확정 발화 색인 (증분, --rebuild)
 $V scripts/similar.py query "<발화>" --candidates a,b
 ```
-- 임베딩 `BAAI/bge-m3`(1024d). `paraphrase-multilingual-MiniLM` 은 한국어 요청문끼리 0.98 로 뭉쳐 부적합.
+- 임베딩 EmbeddingGemma 2(768d, task=similarity). 2026-10-10 bge-m3(1024d)에서 교체했다. `paraphrase-multilingual-MiniLM` 은 한국어 요청문끼리 0.98 로 뭉쳐 부적합.
 - 색인: `~/.local/share/uug/zvec-utterances` (머신 로컬). 벡터 + target/ref 만, 원문 없음.
 - 실측(LOO, 모호 키워드 발화 62건): 후보 내 top1 69% (무작위 39%), 비중 ≥0.6·이웃 ≥2 이면 80%.
   → **자동 확정에 쓰지 않는다.** `ug.py locate --similar` 가 clarify 후보에 `★추천` 을 붙이는 용도.
@@ -80,7 +80,8 @@ $V scripts/eval_targets.py --gate        # ug.py infer 넛지 규칙 재현 → 
 ```
 2026-09-27 결과(345건): 최빈값 32%, knn 49%, 리랭커 50%(이득 없음), 연속성 78%, 연속성→knn 폴백 77%(커버 ~100%).
 → 연속성이 주 신호, 유사 발화는 폴백·보강. 리랭커·ColBERT 는 보류.
-- 임베딩은 OpenAI 호환 API의 `BAAI/bge-m3`(1024d)를 쓴다. URL은 `UUG_EMBED_URL` → 머신 로컬 `~/.local/share/uug/embedding-url` → 기존 `http://localhost:1234/v1/embeddings` 순서로 선택한다. GUI 실행에도 적용하려면 로컬 파일을 사용한다.
+- 임베딩은 상주 서버(launchd `ai.localagent.embed`, 텍스트 타워만 542MB)의 OpenAI 호환 API를 쓴다. URL은 `UUG_EMBED_URL` → 머신 로컬 `~/.local/share/uug/embedding-url` → 기본 `http://127.0.0.1:1235/v1/embeddings` 순서로 선택한다. 서버가 없는 기기(맥북)는 `embedding-url` 로 다른 기기를 가리키거나 같은 서비스를 설치한다.
+- 유사도 임계값 `MIN_SIM`=0.86(환경변수 `UUG_MIN_SIM`). EmbeddingGemma 2 는 코사인이 전반적으로 높아 bge-m3 의 0.55 를 그대로 쓰면 아무것도 거르지 않는다. 347건 LOO 로 보정했고 bge-m3 와 동등한 수준(`prev→knn` 78% vs 77%, 모호 키워드 84% vs 77%, 대신 모호 커버 31/36)이다 — 같은 데이터에서 고른 값이라 개선으로 주장하지 않는다. 임베딩 모델을 바꾸면 색인을 `--rebuild` 하고 임계값을 다시 잰다(차원이 달라 이전 벡터와 섞을 수 없다). GUI 실행에도 적용하려면 로컬 파일을 사용한다.
 - 임베딩 서버 장애 시 로컬 모델을 적재하지 않는다. 조회는 `embedding-unavailable`·빈 순위를 반환하며, `ug.py`는 명시·키워드·직전 작업 신호를 계속 사용한다. 색인·평가 작업은 임베딩 오류를 전파해 중단한다.
 
 ## 갱신 순서

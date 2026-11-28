@@ -28,16 +28,18 @@ import tag_targets  # noqa: E402  (트랜스크립트 파서·태깅 산출물 �
 
 INDEX = Path(os.environ.get("UUG_ZVEC_PATH", Path.home() / ".local" / "share" / "uug" / "zvec-utterances"))
 # paraphrase-multilingual-MiniLM 은 한국어 요청문("~해줘")끼리 내용과 무관하게 0.98 로 뭉쳐 부적합.
-# bge-m3 는 관련 0.7 / 무관 0.45 수준으로 구분된다 (콜드 스타트 ~3.6s).
-DIM = 1024
+# 2026-10-10: bge-m3(1024d) → EmbeddingGemma 2(768d). 상주 서버(ai.localagent.embed)가 task=similarity 접두어로 임베딩한다.
+# 점수 분포가 bge-m3 와 달라(코사인이 전반적으로 높다) MIN_SIM 을 LOO 로 다시 보정했다 — 근거는 work-memory UD 참조.
+DIM = 768
 VEC = "dense"
 TOPK = 15
-MIN_SIM = 0.55   # 코사인 유사도가 이보다 낮은 이웃은 근거로 쓰지 않는다
+MIN_SIM = float(os.environ.get("UUG_MIN_SIM", "0.86"))   # 코사인 유사도가 이보다 낮은 이웃은 근거로 쓰지 않는다
 
 
-DEFAULT_EMBED_URL = "http://localhost:1234/v1/embeddings"
+DEFAULT_EMBED_URL = "http://127.0.0.1:1235/v1/embeddings"   # 상주 임베딩 서버(EmbeddingGemma 2 텍스트 타워)
 EMBED_URL_FILE = Path.home() / ".local" / "share" / "uug" / "embedding-url"
-OMLX_MODEL = "BAAI/bge-m3"
+EMBED_MODEL = "embeddinggemma-2"
+EMBED_TASK = "similarity"        # 발화↔발화 유사도: 색인과 질의 양쪽에 같은 접두어
 
 
 class EmbeddingUnavailable(RuntimeError):
@@ -63,7 +65,7 @@ def _omlx(texts, timeout):
     out = []
     for i in range(0, len(texts), 32):
         req = urllib.request.Request(
-            _embedding_url(), json.dumps({"model": OMLX_MODEL, "input": texts[i:i + 32]}).encode(),
+            _embedding_url(), json.dumps({"model": EMBED_MODEL, "input": texts[i:i + 32], "task": EMBED_TASK}).encode(),
             {"content-type": "application/json"})
         data = json.load(urllib.request.urlopen(req, timeout=timeout))["data"]
         out += [d["embedding"] for d in sorted(data, key=lambda d: d["index"])]
@@ -77,11 +79,11 @@ def _omlx(texts, timeout):
 
 
 def embed(texts, timeout=5):
-    """Use the configured bge-m3 endpoint; never load weights on this machine."""
+    """Use the configured embedding endpoint (resident EmbeddingGemma 2); never load weights in this process."""
     try:
         return _omlx(texts, timeout)
     except Exception as exc:
-        raise EmbeddingUnavailable("bge-m3 embedding endpoint unavailable") from exc
+        raise EmbeddingUnavailable("embedding endpoint unavailable") from exc
 
 
 def _open(create=False):
@@ -138,7 +140,8 @@ def cmd_index(args):
                              "file": key[0], "ref_id": key[1]},
                      vectors={VEC: [float(x) for x in v]})
             for (key, r, _), v in zip(todo, vecs)]
-    col.upsert(docs)
+    for i in range(0, len(docs), 1000):   # zvec 한 번 쓰기 상한 1024건
+        col.upsert(docs[i:i + 1000])
     col.optimize()
     col.flush()
     seen |= {d.id for d in docs}
