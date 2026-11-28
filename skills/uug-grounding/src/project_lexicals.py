@@ -18,25 +18,13 @@ from pathlib import Path
 from urllib.parse import quote
 
 from rdflib import Graph, Namespace, URIRef
-from rdflib.namespace import RDF, SKOS
+from rdflib.namespace import SKOS
 
 UUG = Namespace("https://uug.dev/ontology/")
-WF = Namespace("https://mso.dev/ontology/workflow#")
 PROJECT_NS = "https://uug.dev/instance/project/"
 TASK_NS = "https://uug.dev/instance/task/"
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
-WORKFLOW_GLOBS = ("agent-context/workflow/**/*.abox.ttl",)  # 하위 폴더(evidence/, research/ 등)의 워크플로도 읽는다
-
-# 구분은 클래스 이름이 아니라 존재하는 타입으로 한다(v0.6 Step/Task, v0.7 Execution 모두 받는다).
-_KINDS = (
-    (WF.Workflow, "workflow"),
-    (WF.Task, "execution-task"),
-    (WF.Decision, "decision"),
-    (WF.Eval, "eval"),
-    (WF.Execution, "execution-task"),
-    (WF.Event, "event"),
-)
 
 
 def ttl_path(skill_dir: Path | None = None) -> Path:
@@ -141,103 +129,78 @@ def repo_path(entry: dict | None, skill_dir: Path | None = None) -> Path | None:
     return Path(base) / entry.get("rel", "")
 
 
-# ── denotes 대상 읽기 (저장소 워크플로 ABox, 읽기 전용) ──────────────────────
-
-def workflow_graph(repo: Path) -> Graph:
-    g = Graph()
-    for pattern in WORKFLOW_GLOBS:
-        for f in sorted(Path(repo).glob(pattern)):  # ** 는 0개 이상의 디렉토리라 최상위 파일도 잡힌다
-            try:
-                g.parse(f, format="turtle")
-            except Exception:
-                continue
-    return g
+# ── MSO 리졸버 호출 (읽기 전용) ──────────────────────────────────────────
+# UUG 는 '라벨 → IRI' 까지만 안다. 그 IRI 가 무엇인지(종류, label, 절차 문구, 소속 워크플로, 흐름 순서 단계)는
+# MSO 스킬 팩의 wf_resolve.py 가 답한다. ABox 형식·레이아웃 지식은 MSO 에만 둔다.
+# 계약: 모듈이 load_graph(repo), resolve(graph, iri, step=None), brief(resolved, repo) 를 제공한다.
+RESOLVER_CANDIDATES = (
+    Path.home() / ".claude" / "skills" / "mso-workflow-design" / "scripts" / "wf_resolve.py",
+    Path.home() / ".skill-repos" / "mso" / "skills" / "mso-workflow-design" / "scripts" / "wf_resolve.py",
+)
+_resolver_cache: dict = {}
 
 
-def _flow_order(g: Graph, members: set) -> list:
-    """멤버 노드를 흐름 순서로 정렬한다: wf:next, 분기(wf:hasBranch→wf:gotoNode), 엣지(wf:from→wf:to)를 따라 시작점부터 BFS.
-    연결이 없거나 닿지 않는 노드는 IRI 순으로 뒤에 붙인다."""
-    succ: dict = {m: [] for m in members}
-    indeg = {m: 0 for m in members}
-
-    def link(a, b):
-        if a in succ and b in succ and b not in succ[a]:
-            succ[a].append(b)
-            indeg[b] += 1
-
-    for m in members:
-        for b in g.objects(m, WF.next):
-            link(m, b)
-        for br in g.objects(m, WF.hasBranch):
-            for b in g.objects(br, WF.gotoNode):
-                link(m, b)
-    for e in g.subjects(RDF.type, WF.Edge):
-        for a in g.objects(e, WF["from"]):
-            for b in g.objects(e, WF.to):
-                link(a, b)
-    # Start/End 같은 터미널이 멤버 밖이어도 엣지로 이어지므로, 멤버 간 연결만 쓰고 시작점은 진입 차수 0 인 노드로 잡는다.
-    order, seen = [], set()
-    queue = sorted((m for m in members if indeg[m] == 0), key=str)
-    while queue:
-        n = queue.pop(0)
-        if n in seen:
-            continue
-        seen.add(n)
-        order.append(n)
-        queue.extend(b for b in sorted(succ[n], key=str) if b not in seen)
-    order.extend(sorted((m for m in members if m not in seen), key=str))
-    return order
+def resolver_path() -> Path | None:
+    env = os.environ.get("MSO_WF_RESOLVE")
+    for cand in ([Path(env)] if env else []) + list(RESOLVER_CANDIDATES):
+        if cand.is_file():
+            return cand
+    return None
 
 
-def resolve_denotes(g: Graph, iri: str) -> dict | None:
-    """워크플로 ABox 그래프에서 denotes 대상을 찾는다. 없으면 None."""
-    node = URIRef(iri)
-    if (node, None, None) not in g:
+def mso_resolver():
+    """wf_resolve 모듈. MSO 스킬 팩이 없으면 None."""
+    path = resolver_path()
+    if path is None:
         return None
-    kind = "unknown"
-    for cls, name in _KINDS:
-        if (node, RDF.type, cls) in g:
-            kind = name
-            break
-    label = g.value(node, WF.label)
-    instruction = (g.value(node, WF.instruction) or g.value(node, WF.description)
-                   or g.value(node, WF.decisionCriteria))  # 판단 노드는 기준 문장을 갖는다
-    # 소속 워크플로: v0.6 은 workflow→node(wf:hasNode), v0.7 은 node→workflow(wf:inWorkflow). 둘 다 본다.
-    workflow = None
-    for wf in list(g.subjects(WF.hasNode, node)) + list(g.objects(node, WF.inWorkflow)):
-        workflow = str(g.value(wf, WF.label) or wf)
-        break
-    steps = []
-    if kind == "workflow":
-        members = set(g.objects(node, WF.hasNode)) | set(g.subjects(WF.inWorkflow, node))
-        for m in _flow_order(g, members):
-            if any((m, RDF.type, c) in g for c in (WF.Task, WF.Decision, WF.Eval, WF.Execution)):
-                steps.append({"label": str(g.value(m, WF.label) or m),
-                              "instruction": str(g.value(m, WF.instruction)) if g.value(m, WF.instruction) else None})
-    return {"iri": iri, "kind": kind, "label": str(label) if label else None,
-            "instruction": str(instruction) if instruction else None, "workflow": workflow, "steps": steps}
+    key = str(path)
+    if key not in _resolver_cache:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("mso_wf_resolve", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _resolver_cache[key] = mod
+    return _resolver_cache[key]
+
+
+UNAVAILABLE = "unavailable"
+
+
+def describe(repo: Path, iri: str, graph_cache: dict | None = None):
+    """denotes 대상을 MSO 리졸버로 해석해 주입용 한 줄 요약을 돌려준다.
+    None = 저장소 워크플로에 대상이 없음, UNAVAILABLE = MSO 리졸버가 없음."""
+    mod = mso_resolver()
+    if mod is None:
+        return UNAVAILABLE
+    cache = graph_cache if graph_cache is not None else {}
+    key = str(repo)
+    if key not in cache:
+        cache[key] = mod.load_graph(repo)
+    r = mod.resolve(cache[key], iri)
+    return None if r is None else mod.brief(r, key)
 
 
 def check_denotes(lexicals: dict, projects: dict, skill_dir: Path | None = None) -> tuple[list[str], list[str]]:
-    """모든 uug:denotes 가 저장소 워크플로 ABox 에서 해석되는지 검사한다. (errors, warnings).
+    """모든 uug:denotes 가 저장소 워크플로에서 해석되는지 MSO 리졸버로 검사한다. (errors, warnings).
 
-    errors: 경로를 못 풀거나 denotes IRI 가 워크플로에 없음(끊긴 포인터). warnings: denotes 가 아직 없는 task
-    (저장소 워크플로에 대응 노드가 없는 경우. scopeNote 의 procedure 로 폴백 중)."""
+    errors: 경로를 못 풀거나 denotes IRI 가 워크플로에 없음(끊긴 포인터), MSO 리졸버 없음.
+    warnings: denotes 가 아직 없는 task(저장소 워크플로에 대응 노드가 없는 경우. scopeNote 의 procedure 로 폴백 중)."""
     errors: list[str] = []
     warnings: list[str] = []
+    if mso_resolver() is None and any(v["tasks"] for v in lexicals.values()):
+        return [f"MSO 리졸버(wf_resolve.py)를 찾지 못함: {[str(c) for c in RESOLVER_CANDIDATES]} 또는 MSO_WF_RESOLVE"], warnings
+    cache: dict = {}
     for name, lex in lexicals.items():
-        tasks = lex["tasks"]
-        if not tasks:
+        if not lex["tasks"]:
             continue
         repo = repo_path((projects or {}).get(name), skill_dir)
         if repo is None or not Path(repo).is_dir():
             errors.append(f"{name}: 저장소 경로를 해석할 수 없음(앵커/rel 확인)")
             continue
-        g = workflow_graph(repo)
-        for t in tasks:
+        for t in lex["tasks"]:
             if not t["denotes"]:
                 warnings.append(f"{name}/{t['id']}: uug:denotes 없음(저장소 워크플로에 대응 노드 필요)")
             for iri in t["denotes"]:
-                if resolve_denotes(g, iri) is None:
+                if describe(repo, iri, cache) is None:
                     errors.append(f"{name}/{t['id']}: denotes 대상이 {repo} 워크플로에 없음 → {iri}")
     return errors, warnings
