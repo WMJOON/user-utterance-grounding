@@ -166,8 +166,9 @@ def resolve_denotes(g: Graph, iri: str) -> dict | None:
             break
     label = g.value(node, WF.label)
     instruction = g.value(node, WF.instruction) or g.value(node, WF.description)
+    # 소속 워크플로: v0.6 은 workflow→node(wf:hasNode), v0.7 은 node→workflow(wf:inWorkflow). 둘 다 본다.
     workflow = None
-    for wf in g.subjects(WF.hasNode, node):
+    for wf in list(g.subjects(WF.hasNode, node)) + list(g.objects(node, WF.inWorkflow)):
         workflow = str(g.value(wf, WF.label) or wf)
         break
     return {"iri": iri, "kind": kind, "label": str(label) if label else None,

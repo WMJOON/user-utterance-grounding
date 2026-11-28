@@ -103,3 +103,16 @@ def test_without_ttl_yaml_tasks_still_work(tmp_path, monkeypatch):
     projects = {"hub": {"tasks": [{"id": "x", "lexical": ["노션에 올려"], "procedure": "complete_content.py"}]}}
     env = {"repo": "hub", "path": str(tmp_path)}
     assert "complete_content.py" in cc.format_task(cc.ground_task("노션에 올려줘", env, projects), env)
+
+
+def test_v07_node_points_to_its_workflow_with_in_workflow(tmp_path):
+    repo = tmp_path / "r"
+    (repo / "agent-context" / "workflow").mkdir(parents=True)
+    wf, n = "https://example.org/r/workflow/research#workflow", "https://example.org/r/node/q"
+    (repo / "agent-context" / "workflow" / "w.abox.ttl").write_text(f"""
+@prefix wf: <https://mso.dev/ontology/workflow#> .
+<{wf}> a wf:Workflow ; wf:label "리서치" .
+<{n}> a wf:Node, wf:Execution, wf:Task ; wf:label "범위 확정" ; wf:instruction "질문을 좁힌다" ; wf:inWorkflow <{wf}> .
+""", encoding="utf-8")
+    r = pl.resolve_denotes(pl.workflow_graph(repo), n)
+    assert r["kind"] == "execution-task" and r["workflow"] == "리서치"
