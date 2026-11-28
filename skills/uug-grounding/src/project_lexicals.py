@@ -26,7 +26,7 @@ PROJECT_NS = "https://uug.dev/instance/project/"
 TASK_NS = "https://uug.dev/instance/task/"
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
-WORKFLOW_GLOBS = ("agent-context/workflow/*.abox.ttl",)
+WORKFLOW_GLOBS = ("agent-context/workflow/**/*.abox.ttl",)  # 하위 폴더(evidence/, research/ 등)의 워크플로도 읽는다
 
 # 구분은 클래스 이름이 아니라 존재하는 타입으로 한다(v0.6 Step/Task, v0.7 Execution 모두 받는다).
 _KINDS = (
@@ -146,7 +146,7 @@ def repo_path(entry: dict | None, skill_dir: Path | None = None) -> Path | None:
 def workflow_graph(repo: Path) -> Graph:
     g = Graph()
     for pattern in WORKFLOW_GLOBS:
-        for f in sorted(Path(repo).glob(pattern)):
+        for f in sorted(Path(repo).glob(pattern)):  # ** 는 0개 이상의 디렉토리라 최상위 파일도 잡힌다
             try:
                 g.parse(f, format="turtle")
             except Exception:
@@ -171,8 +171,15 @@ def resolve_denotes(g: Graph, iri: str) -> dict | None:
     for wf in list(g.subjects(WF.hasNode, node)) + list(g.objects(node, WF.inWorkflow)):
         workflow = str(g.value(wf, WF.label) or wf)
         break
+    steps = []
+    if kind == "workflow":
+        members = set(g.objects(node, WF.hasNode)) | set(g.subjects(WF.inWorkflow, node))
+        for m in sorted(members, key=str):
+            if any((m, RDF.type, c) in g for c in (WF.Task, WF.Decision, WF.Eval, WF.Execution)):
+                steps.append({"label": str(g.value(m, WF.label) or m),
+                              "instruction": str(g.value(m, WF.instruction)) if g.value(m, WF.instruction) else None})
     return {"iri": iri, "kind": kind, "label": str(label) if label else None,
-            "instruction": str(instruction) if instruction else None, "workflow": workflow}
+            "instruction": str(instruction) if instruction else None, "workflow": workflow, "steps": steps}
 
 
 def check_denotes(lexicals: dict, projects: dict, skill_dir: Path | None = None) -> tuple[list[str], list[str]]:

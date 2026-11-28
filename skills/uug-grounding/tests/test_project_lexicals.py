@@ -116,3 +116,26 @@ def test_v07_node_points_to_its_workflow_with_in_workflow(tmp_path):
 """, encoding="utf-8")
     r = pl.resolve_denotes(pl.workflow_graph(repo), n)
     assert r["kind"] == "execution-task" and r["workflow"] == "리서치"
+
+
+def test_workflow_target_lists_its_steps_in_guidance(tmp_path, monkeypatch):
+    ttl, projects = _write(tmp_path)
+    repo = tmp_path / "hub"
+    n2 = "https://mso.dev/ontology/workflow#node/d/s-040"
+    (repo / "agent-context" / "workflow" / "sub").mkdir()
+    (repo / "agent-context" / "workflow" / "sub" / "x.abox.ttl").write_text(f"""
+@prefix wf: <https://mso.dev/ontology/workflow#> .
+<{WFLOW}> wf:hasNode <{n2}> .
+<{n2}> a wf:Node, wf:Execution ; wf:label "VIO 요청" ; wf:inWorkflow <{WFLOW}> .
+""", encoding="utf-8")  # 하위 폴더의 ABox 도 읽고, Execution 도 단계로 센다
+    from rdflib import URIRef
+    ttl.write_text(ttl.read_text(encoding="utf-8") + f"""
+<{pl.task_iri('hub', 'flow')}> <http://www.w3.org/2004/02/skos/core#broader> <https://uug.dev/ontology/RepositoryTask> ;
+    <http://www.w3.org/2004/02/skos/core#prefLabel> "전체 흐름"@ko ; <http://www.w3.org/2004/02/skos/core#notation> "flow" ;
+    <https://uug.dev/ontology/inRepository> <{pl.project_iri('hub')}> ;
+    <https://uug.dev/ontology/denotes> <{WFLOW}> .
+""", encoding="utf-8")
+    cc = _contract(tmp_path, monkeypatch, ttl)
+    env = {"repo": "hub", "path": str(tmp_path / "hub")}
+    msg = cc.format_task(cc.ground_task("전체 흐름 보여줘", env, projects), env)
+    assert "[workflow] 배달 rail" in msg and "단계:" in msg and "VIO 요청" in msg and "Notion 글 업로드" in msg
