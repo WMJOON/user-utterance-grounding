@@ -154,6 +154,41 @@ def workflow_graph(repo: Path) -> Graph:
     return g
 
 
+def _flow_order(g: Graph, members: set) -> list:
+    """멤버 노드를 흐름 순서로 정렬한다: wf:next, 분기(wf:hasBranch→wf:gotoNode), 엣지(wf:from→wf:to)를 따라 시작점부터 BFS.
+    연결이 없거나 닿지 않는 노드는 IRI 순으로 뒤에 붙인다."""
+    succ: dict = {m: [] for m in members}
+    indeg = {m: 0 for m in members}
+
+    def link(a, b):
+        if a in succ and b in succ and b not in succ[a]:
+            succ[a].append(b)
+            indeg[b] += 1
+
+    for m in members:
+        for b in g.objects(m, WF.next):
+            link(m, b)
+        for br in g.objects(m, WF.hasBranch):
+            for b in g.objects(br, WF.gotoNode):
+                link(m, b)
+    for e in g.subjects(RDF.type, WF.Edge):
+        for a in g.objects(e, WF["from"]):
+            for b in g.objects(e, WF.to):
+                link(a, b)
+    # Start/End 같은 터미널이 멤버 밖이어도 엣지로 이어지므로, 멤버 간 연결만 쓰고 시작점은 진입 차수 0 인 노드로 잡는다.
+    order, seen = [], set()
+    queue = sorted((m for m in members if indeg[m] == 0), key=str)
+    while queue:
+        n = queue.pop(0)
+        if n in seen:
+            continue
+        seen.add(n)
+        order.append(n)
+        queue.extend(b for b in sorted(succ[n], key=str) if b not in seen)
+    order.extend(sorted((m for m in members if m not in seen), key=str))
+    return order
+
+
 def resolve_denotes(g: Graph, iri: str) -> dict | None:
     """워크플로 ABox 그래프에서 denotes 대상을 찾는다. 없으면 None."""
     node = URIRef(iri)
@@ -174,7 +209,7 @@ def resolve_denotes(g: Graph, iri: str) -> dict | None:
     steps = []
     if kind == "workflow":
         members = set(g.objects(node, WF.hasNode)) | set(g.subjects(WF.inWorkflow, node))
-        for m in sorted(members, key=str):
+        for m in _flow_order(g, members):
             if any((m, RDF.type, c) in g for c in (WF.Task, WF.Decision, WF.Eval, WF.Execution)):
                 steps.append({"label": str(g.value(m, WF.label) or m),
                               "instruction": str(g.value(m, WF.instruction)) if g.value(m, WF.instruction) else None})

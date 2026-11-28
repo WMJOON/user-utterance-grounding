@@ -139,3 +139,20 @@ def test_workflow_target_lists_its_steps_in_guidance(tmp_path, monkeypatch):
     env = {"repo": "hub", "path": str(tmp_path / "hub")}
     msg = cc.format_task(cc.ground_task("전체 흐름 보여줘", env, projects), env)
     assert "[workflow] 배달 rail" in msg and "단계:" in msg and "VIO 요청" in msg and "Notion 글 업로드" in msg
+
+
+def test_steps_follow_flow_order_not_iri_order(tmp_path):
+    repo = tmp_path / "r"
+    (repo / "agent-context" / "workflow").mkdir(parents=True)
+    wf = "https://example.org/r/workflow/f#workflow"
+    a, b, c = (f"https://example.org/r/node/{x}" for x in ("z-first", "m-second", "a-third"))
+    (repo / "agent-context" / "workflow" / "w.abox.ttl").write_text(f"""
+@prefix wf: <https://mso.dev/ontology/workflow#> .
+<{wf}> a wf:Workflow ; wf:label "흐름" .
+<{a}> a wf:Node, wf:Task ; wf:label "첫째" ; wf:inWorkflow <{wf}> ; wf:next <{b}> .
+<{b}> a wf:Node, wf:Task ; wf:label "둘째" ; wf:inWorkflow <{wf}> .
+<{c}> a wf:Node, wf:Task ; wf:label "셋째" ; wf:inWorkflow <{wf}> .
+<https://example.org/r/e1> a wf:Edge, wf:Rail ; wf:from <{b}> ; wf:to <{c}> .
+""", encoding="utf-8")
+    r = pl.resolve_denotes(pl.workflow_graph(repo), wf)
+    assert [s["label"] for s in r["steps"]] == ["첫째", "둘째", "셋째"]  # IRI 순서(a-third, m-second, z-first)와 다르다
