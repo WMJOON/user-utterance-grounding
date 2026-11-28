@@ -1,0 +1,16 @@
+<https://mso.dev/id/memory/UD-01a222d20701> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://mso.dev/ontology/work-memory#Entry> .
+<https://mso.dev/id/memory/UD-01a222d20701> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://mso.dev/ontology/work-memory#UserDecision> .
+<https://mso.dev/id/memory/UD-01a222d20701> <https://mso.dev/ontology/work-memory#entryId> "UD-01a222d20701" .
+<https://mso.dev/id/memory/UD-01a222d20701> <https://mso.dev/ontology/work-memory#typeName> "user-decision" .
+<https://mso.dev/id/memory/UD-01a222d20701> <https://mso.dev/ontology/work-memory#description> "워크플로 해석은 MSO 스킬 팩의 리졸버가 맡고 UUG 는 라벨 → IRI 와 호출만 한다" .
+<https://mso.dev/id/memory/UD-01a222d20701> <https://mso.dev/ontology/work-memory#content> "사용자 결정(2026-11-29): UUG 훅이 instruction 까지 직접 읽는 대신 IRI 를 MSO 에 넘겨 MSO 가 조회하게 한다. 리졸버는 MSO 스킬 팩(mso-workflow-design/scripts/wf_resolve.py)에 둔다. 근거: UUG 가 ABox 형식(inWorkflow, 하위 폴더, Execution 타입, 흐름 순서, decisionCriteria)을 따로 알아 5번 고쳐야 했고 MSO 어휘가 바뀌면 또 깨진다. MSO 는 노드 단위 조회(wm_context node)와 점진적 주입(요약 우선, show 로 펼침)이 원칙이다. 구현: wf_resolve.py(resolve·list·find·check, --step N, 종류는 rdf:type 으로 판별), UUG 는 모듈로 호출(호출당 10~21ms), 워크플로를 가리키면 단계 목록과 첫 단계만 주입. MSO 가 없으면 IRI 안내로 강등. MSO 의 기존 node_fields_from_ttl 은 v0.6 한 파일만 읽어 재사용하지 않았다(이전은 후속 과제)." .
+<https://mso.dev/id/memory/UD-01a222d20701> <https://mso.dev/ontology/work-memory#createdAt> "2026-11-28T15:41:59Z" .
+<https://mso.dev/id/memory/UD-01a222d20701> <https://mso.dev/ontology/work-memory#tag> "uug" .
+<https://mso.dev/id/memory/UD-01a222d20701> <https://mso.dev/ontology/work-memory#tag> "mso" .
+<https://mso.dev/id/memory/UD-01a222d20701> <https://mso.dev/ontology/work-memory#tag> "resolver" .
+<https://mso.dev/id/memory/UD-01a222d20701> <https://mso.dev/ontology/work-memory#tag> "structural" .
+<https://mso.dev/id/memory/UD-01a222d20701> <https://mso.dev/ontology/work-memory#author> <https://mso.dev/id/agent/agent> .
+<https://mso.dev/id/memory/UD-01a222d20701> <https://mso.dev/ontology/work-memory#scope> <https://mso.dev/id/vocab/scope/repository> .
+<https://mso.dev/id/memory/UD-01a222d20701> <https://mso.dev/ontology/work-memory#boundary> "UUG 는 ABox 를 직접 읽지 않는다. 해석은 MSO 리졸버" .
+<https://mso.dev/id/memory/UD-01a222d20701> <https://mso.dev/ontology/work-memory#criterion> "UUG 테스트 142건 통과, 실제 저장소 4곳에서 훅 경로 확인" .
+<https://mso.dev/id/memory/UD-01a222d20701> <https://mso.dev/ontology/work-memory#rationale> "ABox 형식 지식을 MSO 한 곳에 모아 어휘 변경에 따른 UUG 파손을 없앤다" .
