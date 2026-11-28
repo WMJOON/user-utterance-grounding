@@ -172,3 +172,14 @@ def test_long_workflow_description_is_truncated_in_guidance(tmp_path, monkeypatc
     env = {"repo": "hub", "path": str(tmp_path / "hub")}
     msg = cc.format_task(cc.ground_task("전체 흐름 보여줘", env, projects), env)
     assert "전문은 저장소 워크플로" in msg and len(msg) < 1200
+
+
+def test_decision_node_without_instruction_falls_back_to_criteria(tmp_path):
+    repo = tmp_path / "r"
+    (repo / "agent-context" / "workflow").mkdir(parents=True)
+    n = "https://example.org/r/node/d"
+    (repo / "agent-context" / "workflow" / "w.abox.ttl").write_text(f"""
+@prefix wf: <https://mso.dev/ontology/workflow#> .
+<{n}> a wf:Node, wf:Decision ; wf:label "게시 전 검증" ; wf:decisionCriteria "주소와 본문이 유효하다" .
+""", encoding="utf-8")
+    assert pl.resolve_denotes(pl.workflow_graph(repo), n)["instruction"] == "주소와 본문이 유효하다"

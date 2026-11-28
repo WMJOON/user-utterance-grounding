@@ -200,7 +200,8 @@ def resolve_denotes(g: Graph, iri: str) -> dict | None:
             kind = name
             break
     label = g.value(node, WF.label)
-    instruction = g.value(node, WF.instruction) or g.value(node, WF.description)
+    instruction = (g.value(node, WF.instruction) or g.value(node, WF.description)
+                   or g.value(node, WF.decisionCriteria))  # 판단 노드는 기준 문장을 갖는다
     # 소속 워크플로: v0.6 은 workflow→node(wf:hasNode), v0.7 은 node→workflow(wf:inWorkflow). 둘 다 본다.
     workflow = None
     for wf in list(g.subjects(WF.hasNode, node)) + list(g.objects(node, WF.inWorkflow)):
