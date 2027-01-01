@@ -14,6 +14,12 @@ OWNER = {"turnOrigin": "human", "origin": {"kind": "human"}, "promptSource": "ty
 SDK = {"turnOrigin": "sdk", "promptSource": "sdk"}
 
 
+@pytest.fixture(autouse=True)
+def _store_env(tmp_path, monkeypatch):
+    """기록 후보 보관소는 임시 폴더로 고정한다. 실제 보관소(~/.local/share/uug)는 건드리지 않는다."""
+    monkeypatch.setenv("UUG_RECORD_STORE", str(tmp_path / "store"))
+
+
 class _Res:
     returncode = 0
     stdout = "[]"
@@ -716,7 +722,7 @@ def test_segment_extraction_uses_only_selected_refs_and_skips_mixed(tmp_path, mo
         sent.append(prompt)
         return "[]"
     monkeypatch.setattr(tr, "run_model", fake_run_model)
-    out = tmp_path / "out" / "cand.jsonl"
+    out = tmp_path / "store" / "cand.jsonl"
     assert tr.main(["extract-segment", "--segment", str(seg), "--candidates", str(out), "--call-model"]) == 0
     assert len(sent) == 1 and "선택된 글" in sent[0]
     assert "섞인 글" not in sent[0] and "선택 안 된 글" not in sent[0]
@@ -884,7 +890,7 @@ def test_gate_accounts_every_record_and_blocks_unexplained(tmp_path, capsys, mon
     def boom(*a, **k):
         raise AssertionError("must not call the model when the gate is blocked")
     monkeypatch.setattr(tr, "run_model", boom)
-    out = tmp_path / "c.jsonl"
+    out = tmp_path / "store" / "c.jsonl"
     assert tr.main(["extract-segment", "--segment", str(seg), "--candidates", str(out), "--call-model"]) == 0
     res = json.loads(capsys.readouterr().out)
     assert res["gate"] == "blocked" and res["status"] == "blocked_by_gate" and res["unexplained"] == 1
@@ -899,7 +905,7 @@ def test_integer_step_index_matches_string_ref_and_gate_passes(tmp_path, capsys)
     seg = tmp_path / "seg.json"
     seg.write_text(json.dumps([{"file": str(f), "records": [{"line": 1, "ref": "1"}, {"line": 2, "ref": 2}],
                                 "mixed_records": []}]), encoding="utf-8")
-    assert tr.main(["extract-segment", "--segment", str(seg), "--candidates", str(tmp_path / "c.jsonl")]) == 0
+    assert tr.main(["extract-segment", "--segment", str(seg), "--candidates", str(tmp_path / "store" / "c.jsonl")]) == 0
     res = json.loads(capsys.readouterr().out)
     assert res["selected"] == 2 and res["gate"] == "pass" and res["explain"] == {"model": 2}
 
@@ -945,14 +951,15 @@ def test_suspicious_empty_chunk_writes_nothing_and_keeps_raw(tmp_path, monkeypat
     long_text = "긴 글 " * 2000   # 5000자를 넘는다
     f = write(tmp_path / WORKER_DIR / "long.jsonl", claude_user("l1", long_text, **OWNER))
     cursor = tmp_path / "state" / "c.json"
-    raw_dir = tmp_path / "raw"
+    store = tmp_path / "store"
     monkeypatch.setattr(tr, "run_model", lambda prompt, **kw: "[]")
     assert tr.main(["extract", "--transcript", str(f), "--cursor", str(cursor),
-                    "--candidates", str(tmp_path / "out" / "c.jsonl"), "--call-model",
-                    "--raw-dir", str(raw_dir)]) == 1
-    assert not cursor.exists() and not (tmp_path / "out" / "c.jsonl").exists()
+                    "--candidates", str(store / "c.jsonl"), "--call-model"]) == 1
+    assert not cursor.exists() and not (store / "c.jsonl").exists()
+    [raw_dir] = list((store / "raw").iterdir())          # 실행마다 보관소 안 새 폴더
     assert (raw_dir / "chunk-00.txt").read_text(encoding="utf-8") == "[]"
     assert oct(raw_dir.stat().st_mode & 0o777) == "0o700"
+    assert oct((store / "raw").stat().st_mode & 0o777) == "0o700"
 
 
 def test_send_through_orca_variable_is_recognized_only_when_bound_to_orca():
@@ -1066,10 +1073,11 @@ def test_review_output_parse_defaults_bad_values_to_unsure():
     assert tr.parse_review_output("not json")[1] == "parse_error"
 
 
-def test_review_cli_writes_outside_repo_and_keeps_original_candidates(tmp_path):
+def test_review_cli_writes_inside_store_and_keeps_original_candidates(tmp_path):
     c = _cand("G1")
-    src = tmp_path / "in.jsonl"; src.write_text(json.dumps(c, ensure_ascii=False) + "\n", encoding="utf-8")
-    out = tmp_path / "out" / "rev.jsonl"
+    store = tmp_path / "store"; store.mkdir()
+    src = store / "in.jsonl"; src.write_text(json.dumps(c, ensure_ascii=False) + "\n", encoding="utf-8")
+    out = store / "rev.jsonl"
     assert tr.main(["review", "--candidates", str(src), "--out", str(out)]) == 0
     rec = json.loads(out.read_text(encoding="utf-8").splitlines()[0])
     assert rec["cand_id"] == "G1" and rec["summary"] == c["summary"] and "review" in rec

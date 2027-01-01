@@ -129,7 +129,7 @@ def _codex_turns(path):
 def _antigravity_turns(path, cwd=None):
     """Antigravity app/CLI transcript_full.jsonl; exclude injected/system steps."""
     turn = None
-    for i, line in enumerate(Path(path).read_text(encoding="utf-8", errors="replace").splitlines()):
+    for i, line in enumerate(Path(path).read_text(encoding="utf-8", errors="replace").split("\n")):
         try:
             d = json.loads(line)
         except ValueError:
