@@ -75,7 +75,35 @@ def format_context(loc, cwd=None):
             "기록이 없거나 조회 실패하면 명시할 것. 같은 작업에서 이미 조회했다면 중복 조회하지 말고 "
             "기존 근거를 재사용하되 상태 변경은 재검증할 것. intent→action은 대상 프로젝트의 지침·스킬을 "
             "따르고 기존 사용자 승인 경계를 유지할 것. 훅 출력만으로 기록 조회·행동 완료를 주장하지 말 것."
-            + (("\n" + rules) if (loc["status"] != "likely" and (rules := target_rules(c["path"], cwd))) else ""))
+            + (("\n" + rules) if (rules_allowed(loc) and (rules := target_rules(c["path"], cwd))) else ""))
+
+
+# Orca 판정 근거 중 저장소 지침·상태 저장을 허용하는 것: 이번 발화에서 직접 말한 대상과 워커 폴더만 (설계 F).
+# loc 에 "orca" 키가 없으면 비-Orca 판정이므로 기존 동작을 그대로 따른다.
+CONFIRMED_JUDGMENTS = ("owner", "worker")   # 연속성(owner_continuity)은 지침·상태를 쓰지 않는다(설계 F)
+
+
+def _orca(loc):
+    return (loc or {}).get("orca")
+
+
+def rules_allowed(loc):
+    """저장소 지침 전문 주입 허용 여부. 넛지(likely)는 제외한다. Orca 는 소유자·워커 판정만 허용."""
+    if loc.get("status") == "likely":
+        return False
+    o = _orca(loc)
+    return o is None or o.get("judgment") in CONFIRMED_JUDGMENTS
+
+
+def task_utterance(loc, prompt):
+    """[uug-task] 판정에 넣을 발화. 비-Orca 는 prompt 그대로.
+    Orca 는 소유자 발화 판정일 때만 소유자 꼬리를 쓴다. 메일·알림·워커 지시문은 작업어 판정에 쓰지 않는다."""
+    o = _orca(loc)
+    if o is None:
+        return prompt
+    if o.get("judgment") in ("owner", "owner_continuity"):
+        return o.get("owner_text")
+    return None
 
 
 # ---- context-repository 슬롯 (맥락) + repository task grounding ----
@@ -104,6 +132,9 @@ def context_repository(key):
 def update_context_repository(loc, key, now=None):
     """저장소 어휘로 대상이 확정되면 슬롯을 전환한다. 전환했으면 새 값을 반환한다."""
     if not loc or loc.get("status") != "clear" or not loc.get("emit"):
+        return None
+    o = _orca(loc)
+    if o is not None and o.get("judgment") not in CONFIRMED_JUDGMENTS:   # Orca: 소유자·워커 판정만 슬롯을 바꾼다
         return None
     c = (loc.get("candidates") or [{}])[0]
     repo = c.get("project")

@@ -1,6 +1,6 @@
 ---
 name: uug-grounding
-version: "0.4.0"
+version: "0.7.0"
 description: >
   사용자가 특정 {project-name} 을 명시하지 않은 발화에서, intent 유형으로 타깃
   프로젝트를 추론(grounding)한다. 또 프로젝트 위치를 머신-이식 가능한 레지스트리

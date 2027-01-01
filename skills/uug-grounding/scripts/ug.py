@@ -795,7 +795,163 @@ def vocab_redirect(utterance, prev):
 
 # eval_targets.py LOO 실측(정답 355건): 직전 타깃 79%(커버 90%), 직전→유사발화 폴백 78%(커버 ~100%),
 # 유사발화 단독 51%, 리랭커 50%. → 연속성 우선, 유사 발화는 폴백·보강.
-def do_infer(utterance, transcript=None):
+ORCA_SRC = SKILL_DIR / "src"
+
+
+def _orca_input():
+    """src/orca_input.py (Orca 입력 판정). 불러오지 못하면 None — 기존 동작으로 돌아간다."""
+    try:
+        if str(ORCA_SRC) not in sys.path:
+            sys.path.insert(0, str(ORCA_SRC))
+        import orca_input
+        return orca_input
+    except Exception:
+        return None
+
+
+def _explicit_matcher(projects):
+    """소유자 발화의 직접 지칭(프로젝트 id·별칭)만 본다. 한 프로젝트로 모일 때만 그 이름을 돌려준다."""
+    owner = {}
+    for name, p in projects.items():
+        for kw in [name] + list((p or {}).get("aliases", [])):
+            owner.setdefault(str(kw), name)
+
+    def explicit(text):
+        low = text.lower()
+        hits = {proj for kw, proj in owner.items() if _kw_in(kw, low)}
+        return next(iter(hits)) if len(hits) == 1 else None
+    return explicit
+
+
+_CONT_TURNS_ENV = os.environ.get("UUG_ORCA_CONTINUITY_CONFIRM_TURNS", "")
+CONTINUITY_CONFIRM_TURNS = int(_CONT_TURNS_ENV) if _CONT_TURNS_ENV.strip() else None
+
+
+def _blank_out(cls_actor, cls_via, owner, error=None):
+    return {"status": "none", "keywords": [], "candidates": [], "emit": False, "emit_reason": None,
+            "prev": None, "knn": None, "knn_weight": None,
+            "orca": {"actor": cls_actor, "via": cls_via, "judgment": None, "owner_text": owner,
+                     "bot_default": None, "worksite": None, "error": error}}
+
+
+def _orca_judge(oi, utterance, transcript, cwd):
+    """Orca 입력 판정 (설계 UUG 0.7.x). 우선순위:
+    1 소유자가 대상을 직접 말함(확정) → 2 워커는 작업 폴더(확정) →
+    3 소유자 연속성과 작업 위치가 같으면 확정 / 다르면 더 최근 근거를 후보로 (확정하지 않음) →
+    4 작업 위치만 있으면 후보 → 5 봇 소속(SOUL)은 단독으로 안내하지 않는다: 후보 동률을 고를 때만 쓴다(JSON 에만 남김).
+    연속성 대상이 이미 끝난 뒤에도 이어지는 경우에도 저장소 지침은 주입하지 않는다(설계 F)."""
+    cls = oi.classify_prompt(utterance, transcript, cwd)
+    bot = oi.bot_name(transcript, cwd)
+    anchors = load_anchors()
+    projects = present_projects(load_projects(), anchors)
+    paths = []
+    for n in projects:
+        p = _resolve_target(n, projects, anchors)
+        if p:
+            paths.append((n, os.path.realpath(p)))
+    owner = cls["owner_text"]
+    out = _blank_out(cls["actor"], cls["via"], owner)
+
+    def cand(p, why, kind="context"):
+        return {"project": p, "keyword": why, "share": None, "kind": kind,
+                "path": _resolve_target(p, projects, anchors)}
+
+    def decide(source, status, cands, reason):
+        out.update(status=status, candidates=cands, emit=True, emit_reason=reason)
+        out["orca"]["judgment"] = source
+        return out
+
+    loc = do_locate(owner) if owner else None
+    if loc:
+        out["keywords"] = loc["keywords"]
+    if loc and loc["status"] == "clear":
+        return decide("owner", "clear", loc["candidates"], "owner_explicit")
+    if (loc and loc["status"] == "clarify" and loc["candidates"]
+            and all(c["kind"] == "explicit" for c in loc["candidates"])):
+        return decide("owner", "clarify", loc["candidates"], "owner_explicit_conflict")
+    if not owner and not cls["dispatch"]:
+        out["emit_reason"] = f"orca_no_judgment:{cls['actor']}"   # 메일·알림·카드 응답 등은 판정하지 않는다
+        return out
+
+    scan = oi.owner_continuity(transcript, utterance, _explicit_matcher(projects), bot) if (owner and transcript) else None
+    out["prev"] = scan.get("project") if scan else None
+    worker = cls["dispatch"] or bool(scan and scan.get("dispatch_boundary"))
+    if worker:
+        wp = oi.worker_project(cwd, paths)
+        if wp:
+            return decide("worker", "clear", [cand(wp, "워커 작업 폴더", "workfolder")], "worker_folder")
+    if not owner:
+        out["emit_reason"] = "orca_worker_unbound" if worker else "orca_no_signal"
+        return out
+
+    ws = oi.worksite(transcript, paths) if transcript else None
+    out["orca"]["worksite"] = ({"project": ws["project"], "ambiguous": ws["ambiguous"]} if ws else None)
+    bd = oi.bot_default(oi.soul_text(bot), paths) if bot else None
+    out["orca"]["bot_default"] = bd   # 판정 JSON 에만 남긴다. 단독 안내는 하지 않는다.
+
+    def decide_worksite(status, cands, reason):
+        # 작업 위치 후보가 봇이 맡은 기본 프로젝트와 같으면 침묵한다(봇이 이미 아는 정보). 근거는 JSON 에 남긴다.
+        if bd and cands and cands[0]["project"] == bd:
+            out.update(status=status, candidates=cands, emit=False, emit_reason="worksite_bot_default_silent")
+            out["orca"]["judgment"] = "worksite"
+            return out
+        return decide("worksite", status, cands, reason)
+
+    cp = scan.get("project") if scan else None
+    wp = ws.get("project") if ws else None
+    amb = (ws or {}).get("ambiguous")
+    if cp and wp and cp == wp:
+        return decide("owner_continuity", "inferred", [cand(cp, "직전 소유자 대상")], "owner_continuity_worksite_agrees")
+    if cp and wp:   # 연속성과 작업 위치가 다르다: 확정하지 않고 더 최근 근거를 후보로 낸다
+        if ws["lines_back"] < scan["lines_back"]:
+            return decide_worksite("likely", [cand(wp, "작업 위치(최근 도구 입력)")], "worksite_newer_than_owner")
+        return decide("owner_continuity", "likely", [cand(cp, "직전 소유자 대상")], "owner_newer_than_worksite")
+    if cp and amb and cp in amb:   # 작업 위치가 여럿이고 그중 하나가 소유자 대상이다: 확정하지 않는다
+        return decide("owner_continuity", "likely", [cand(cp, "직전 소유자 대상")], "owner_continuity_worksite_tie")
+    if cp:
+        return decide("owner_continuity", "inferred", [cand(cp, "직전 소유자 대상")], "owner_continuity")
+    if wp:
+        return decide_worksite("likely", [cand(wp, "작업 위치(최근 도구 입력)")], "worksite")
+    if amb and bd in amb:
+        return decide_worksite("likely", [cand(bd, "작업 위치 동률, 봇 소속으로 고름")], "worksite_tie_bot_default")
+    if owner and loc and loc["status"] in ("likely", "clarify"):
+        # Orca 에서는 낱말·유사 발화만으로 확정하지 않는다. 후보는 기록용으로만 남기고 넛지하지 않는다.
+        out.update(candidates=loc["candidates"], emit_reason="orca_keyword_unconfirmed")
+        return out
+    out["emit_reason"] = "orca_no_signal" if not bd else "bot_default_silent"
+    return out
+
+
+def _orca_infer(utterance, transcript=None, cwd=None):
+    """Orca 입력이면 판정 JSON, 아니면 None(기존 경로). Orca 입력에서 판정이 실패하면 기존 경로로 가지 않고 침묵한다."""
+    oi = _orca_input()
+    if oi is None:
+        return None
+    try:
+        orca = oi.is_orca(utterance, transcript, cwd)
+    except Exception as e:
+        print(f"[warn] Orca 입력 여부 판별 실패, 기존 경로 사용: {e!r}", file=sys.stderr)
+        return None
+    if not orca:
+        return None
+    try:
+        return _orca_judge(oi, utterance, transcript, cwd)
+    except Exception as e:
+        print(f"[warn] Orca 판정 실패, 침묵: {e!r}", file=sys.stderr)
+        out = _blank_out("unknown", None, None, error=f"{type(e).__name__}: {e}")
+        out["emit_reason"] = f"orca_internal_error:{type(e).__name__}"
+        return out
+
+
+
+
+def do_infer(utterance, transcript=None, cwd=None):
+    """매 프롬프트 추론. Orca 입력이면 Orca 판정(_orca_infer), 그 밖은 기존 경로 — 출력이 같다."""
+    r = _orca_infer(utterance, transcript, cwd)
+    return r if r is not None else _do_infer_legacy(utterance, transcript)
+
+
+def _do_infer_legacy(utterance, transcript=None):
     """매 프롬프트 추론: explicit/tacit 키워드(do_locate) + 연속성(prev) + 유사 발화(knn).
 
     emit=True 일 때만 훅이 넛지한다 (신뢰도 높음). 그 외는 기록용.
@@ -964,7 +1120,7 @@ def apply_same_target_policy(r, transcript):
 
 
 def cmd_infer(args):
-    r = do_infer(args.utterance, args.transcript)
+    r = do_infer(args.utterance, args.transcript, args.session_dir)
     apply_same_target_policy(r, args.transcript)
     if args.log:
         log_infer(r, args.transcript, args.session_dir)
