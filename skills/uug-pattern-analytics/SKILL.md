@@ -1,6 +1,6 @@
 ---
 name: uug-pattern-analytics
-version: "0.2.0"
+version: "0.3.0"
 description: >
   사용자 발화/turns 패턴 탐지·분석. 발화를 uug-grounding 으로 분류해 intent 빈도·
   반복(워크플로우 패턴/마찰)을 측정하고 user-pattern(UP) 후보를 낸다. UP 는
@@ -37,6 +37,45 @@ python3 scripts/tag_targets.py --summary  # 집계만
 - 신호 두 가지: `utterance_target`(발화 시점 intent·키워드) / `work_target`(그 턴에서 도구가 건드린 경로 → 레지스트리 루트 역해석). 최종 `target` 은 work 우선.
 - `disagree=true` = 두 신호 불일치 → 과하게 넓은 키워드·트리거 정련 재료.
 - `.gitmodules` 가 있는 엄브렐러 아래의 미등록 서브모듈은 `<umbrella>:<sub>` 로 분리 태깅 → 레지스트리 등록 후보.
+
+## CLI: `scripts/transcript_record.py` — 대화 원문 → 기록 후보 → 소유자 선택 → work-memory (0.3.0)
+
+원문에서 결정·이슈·해결 후보를 뽑아 **보관소**(저장소 밖)에 둔다. 소유자가 번호로 고른 것만 대상 저장소의 work-memory 에 쓴다. 자동 기록은 없다.
+절차·보관 규칙은 [references/record-store.md](references/record-store.md).
+
+```bash
+# 추출 → 점검 → 보관소 추가 (모두 보관소 안 경로를 받는다; 기본 ~/.local/share/uug/record-candidates 또는 UUG_RECORD_STORE)
+python3 scripts/transcript_record.py extract-segment --segment <구간 JSON> --candidates <보관소>/ext.jsonl [--call-model]
+python3 scripts/transcript_record.py review --candidates <보관소>/ext.jsonl --out <보관소>/rev.jsonl [--segment <구간 JSON>] [--call-model]
+python3 scripts/transcript_record.py store-add --reviewed <보관소>/rev.jsonl
+
+# 고르기 (목록은 사람 확인 → 남김 → 합침 → 버림 순, 번호 고정)
+python3 scripts/transcript_record.py list
+python3 scripts/transcript_record.py show --sid 3          # 인용은 기한(30일) 안일 때만 보인다
+python3 scripts/transcript_record.py select --ids 3,5      # 명시한 번호만. 모두·범위·* 는 거부한다
+python3 scripts/transcript_record.py select --ids 5 --off
+
+# 기록 (기본은 미리 보기, --apply 일 때만 쓴다). 번호별 값은 값 파일로 준다
+python3 scripts/transcript_record.py values-template --ids 3,5          # 값 틀(<보관소>/values.json). 인용은 없다
+python3 scripts/transcript_record.py write --target-repo <대상 저장소> --values <절대 경로 값 파일> [--scope repository]
+python3 scripts/transcript_record.py write ... --apply                   # 끝에 대상 work-memory validate 까지 한다
+
+# 기한 정리 (30일 지난 인용과 원출력 폴더. 기본은 미리 보기)
+python3 scripts/transcript_record.py prune [--apply]
+```
+- 인용은 200자 이하로 자르고 잘렸다는 표시(`quote_truncated`)를 남긴다. 인용 검증은 자르기 전에 한다. 앞뒤 글(context)은 보관하지 않는다. 모델 원출력도 보관소 안 실행 폴더에 두고 같은 30일 규칙을 따른다.
+- 기한이 지난 인용은 읽지도, 모델에 주지도 않는다(검토에서 사람 확인, 사유 `quote_expired`). 요약·원문 위치(ref)·판정은 남는다. 자동 정리는 등록하지 않는다.
+- 판정 규칙과 프롬프트(v3)는 바뀌지 않았다. 목록은 종류별로 묶고 비슷한 남김 후보를 나란히 보여 줄 뿐이다.
+- `write` 는 후보 종류별로 타입을 고른다: decision 은 소유자가 직접 말하면 `user-decision`, 결정자가 에이전트이고 승인 주장 검토(q6)가 pass 면 `agent-decision`(근거·확신도 필요; 처리 결과와 무관); issue 는 `issue-note`; resolution 은 `trouble-shooting`; open_question 은 `issue-note`(본문 첫 줄 "열린 질문"). 소유자 결정이라고 전해졌지만 직접 발언이 없으면 값 파일의 `owner_confirmed: true` 가 있을 때만 `user-decision` 으로 쓴다(본문에 그 사실을 남긴다). 소유자 확인 없이는 쓰지 않는다. 자세한 표는 [references/record-store.md](references/record-store.md).
+- 값(scope, rationale, confidence, severity, root_cause)은 번호별 `--values` 파일로 준다. 기록되지 않은 선택이 여러 건이면 공통 플래그는 못 쓰고 scope 만 공통으로 쓸 수 있다. scope 는 대상 wm_node 의 어휘에 있어야 한다. 빠진 값은 추측하지 않고 그 번호를 거부한다. `--allow-incomplete` 는 없다.
+- `write` 의 wm_node 는 `--wm-node` → `UUG_WM_NODE` → 설치된 스킬 → 이 스킬 폴더의 이웃 → 모노레포 경로 순서로 찾는다. 미리 보기에 고른 경로와 출처가 나온다. 명시한 경로(`--wm-node`, `UUG_WM_NODE`)가 없으면 오류다.
+- 같은 후보는 두 번 쓰지 않는다(원장과 대상 저장소의 후보 키로 확인). 중간에 실패해도 다시 실행하면 겹치지 않는다. 기록에는 요약과 원문 위치만 들어가고 인용은 들어가지 않는다.
+- 상태 파일(커서·큐·보관소)은 저장소 밖 경로만 받는다. `--call-model` 이 없으면 모델을 부르지 않고 실행 계획(argv)만 낸다.
+- 화자 판정: `actor`(누가 말했나) 와 `decider`(누가 정했나) 를 나누고 `basis` 를 남긴다. 불명은 결정자를 비우고 UD 로 올리지 않는다. (판정 규칙 그대로: Orca 안내 블록·메일 머리글·orca:items 답·압축 요약·시스템 태그 처리.)
+- 비밀값은 모델에 주기 전에 바꾼다. 인용에 마커가 남으면 후보 대신 `status=manual_check` 항목을 남기고, 검토 목록에는 사람 확인으로 나온다.
+- 모델 호출: `claude -p --model claude-haiku-5-5 --tools "" --no-session-persistence --disable-slash-commands --strict-mcp-config --setting-sources ""`, 빈 임시 폴더에서 실행한다. 자식 프로세스에는 `MSO_TRANSCRIPT_RECORD_RUN=1` 을 넣고, 이 변수가 있으면 enqueue·extract 는 아무 일도 하지 않는다.
+- 알려진 한계(한 작업 시험): 정답 34건 중 27건만 추출됐다(7건 놓침). 점검은 그중 2건을 더 버렸다. 한 작업만 시험했다. 일반화는 아직 주장하지 않는다.
+- 테스트: `tests/test_transcript_record.py`, `tests/test_record_store.py`, `tests/test_record_write.py`, `tests/test_store_paths.py` (합성 데이터만. 기록 쓰기는 임시 저장소와 임시 가짜 대상 저장소에만 한다. 실제 wm_node 로 UD·AD·IN·TS·열린 질문을 쓰고 validate 까지 본다).
 
 ## CLI: `scripts/keyword_map.py` — 키워드 → 실제 작업 프로젝트 분포
 

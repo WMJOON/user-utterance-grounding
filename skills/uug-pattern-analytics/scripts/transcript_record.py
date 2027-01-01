@@ -5,8 +5,9 @@
   읽기(커서) → 정규화 → 화자 판정(actor · decider · basis) → 비밀값 거르기
   → 모델 입력 만들기 → 모델 출력 검증(인용 일치 · ref 존재 · 중복 제거) → 후보 JSONL
 
-기본 동작은 후보 파일만 쓴다. work-memory·MEMORY.md·봇 MEMORY.md 에는 쓰지 않는다.
-커서·후보·큐·출력 파일은 저장소 밖 경로를 인자로 받는다(저장소 안 경로는 거부).
+추출·점검은 보관소(저장소 밖, 기본 ~/.local/share/uug/record-candidates) 안의 파일에만 쓴다.
+인용은 200자 이하로 자르고 30일만 둔다(record_store.py). work-memory 에는 `write` 가 소유자가 고른 후보만 쓴다(기본은 미리 보기).
+커서·큐 파일은 저장소 밖 경로를 받는다. 후보·검토·출력 파일은 보관소 안 경로만 받는다(저장소 안 경로와 심볼릭 링크는 거부).
 줄은 바이트 단위로 읽고 b"\\n" 으로만 나눈다(str.splitlines 는 U+2028 등에서 줄을 더 나눠 줄 번호가 어긋난다).
 
 사용:
@@ -14,6 +15,11 @@
   transcript_record.py enqueue --queue Q --transcript F          # Stop 훅용: 경로만 적고 끝
   transcript_record.py extract --transcript F --cursor C --candidates K [--queue Q] [--call-model]
   transcript_record.py extract-segment --segment S --candidates K [--call-model]   # 시험 구간 refs 만
+  transcript_record.py review --candidates K --out R [--segment S] [--call-model]  # 판정(v3). 기한 지난 인용은 모델에 주지 않는다
+  transcript_record.py store-add --reviewed R                                      # 보관소 후보 목록에 더하기
+  transcript_record.py list | show --sid N | select --ids N,M [--off]               # 목록·고르기(번호로만)
+  transcript_record.py write --target-repo T --scope S --rationale R [--apply]     # 고른 것만 work-memory 에(기본 미리 보기)
+  transcript_record.py prune [--apply]                                             # 30일 지난 인용·원출력 정리(기본 미리 보기)
 --call-model 이 없으면 모델을 부르지 않고 실행 계획(argv)만 출력한다.
 
 모델: claude CLI 를 Haiku(claude-haiku-5-5) 로 부른다. 도구 없음(--tools ""), 세션 저장 안 함
@@ -1114,6 +1120,7 @@ def validate_candidates(items, model_text, speakers_by_key, dedupe_seen=None):
             drops["bad_kind"] += 1
             continue
         valid = []   # (turn_key, quote, owner_ref)
+        truncs = []  # valid 와 같은 순서: 200자 제한으로 잘렸는지
         for ev in it.get("evidence") or []:
             tk = ev.get("turn_key") if isinstance(ev, dict) else None
             quote = norm(ev.get("quote") if isinstance(ev, dict) else "")
@@ -1136,6 +1143,7 @@ def validate_candidates(items, model_text, speakers_by_key, dedupe_seen=None):
                 qn = norm(quote)
                 owner_ref = next((key for key, on in sp.get("owner_quotes", []) if qn in on), None)
             valid.append((tk, quote[:QUOTE_MAX], owner_ref))
+            truncs.append(len(quote) > QUOTE_MAX)
         if not valid:
             drops["no_valid_evidence"] += 1
             continue
@@ -1167,7 +1175,8 @@ def validate_candidates(items, model_text, speakers_by_key, dedupe_seen=None):
             "evidence": [{"turn_key": tk, "file": speakers_by_key[tk]["file"],
                           "session_id": speakers_by_key[tk]["session_id"],
                           "ref": _ref_text(speakers_by_key[tk]), "line": speakers_by_key[tk]["line"],
-                          "quote": q, "quote_verified": True} for tk, q, _ in valid],
+                          "quote": q, "quote_verified": True, "quote_truncated": tcut}
+                         for (tk, q, _), tcut in zip(valid, truncs)],
             "provider": evs[0]["provider"], "confidence": conf,
             "dedupe_key": dkey, "status": "proposed",
             "targets": {"work_memory": _targets(it["kind"], bool(owner_ev), all_known), "bot_memory": "none"},
@@ -1196,12 +1205,10 @@ def run_model(prompt, runner=subprocess.run, timeout=600):
 
 # ─── 명령 ───
 
-def _raw_dir(raw_dir):
-    """모델 원출력을 남기는 폴더. 저장소 밖이어야 하고 권한은 700 이다."""
-    d = outside_repo(raw_dir or (Path.home() / ".cache" / "mso-transcript-record" / "raw"))
-    d.mkdir(parents=True, exist_ok=True)
-    os.chmod(d, 0o700)
-    return d
+def _raw_dir(store=None):
+    """모델 원출력 폴더. 보관소 안에 실행마다 새로 만든다(700, manifest 기록). 30일 뒤 prune 이 지운다."""
+    from record_store import new_raw_run, store_root
+    return new_raw_run(store_root(store))
 
 
 def _save_raw(raw_dir, tag, raw):
@@ -1331,16 +1338,17 @@ def cmd_enqueue(args):
 
 
 def _write_out(cand_path, cands):
+    from record_store import append_jsonl, stamp_and_trim
     cand_path.parent.mkdir(parents=True, exist_ok=True)
-    with cand_path.open("a", encoding="utf-8") as f:
-        for c in cands:
-            f.write(json.dumps(c, ensure_ascii=False) + "\n")
+    for c in cands:
+        append_jsonl(cand_path, stamp_and_trim(c))
 
 
 def cmd_extract(args):
+    from record_store import record_file_path, store_root
     cursor_path = outside_repo(args.cursor)
-    cand_path = outside_repo(args.candidates)
-    raw = _raw_dir(args.raw_dir) if args.call_model else None
+    cand_path = record_file_path(store_root(args.store), args.candidates)
+    raw = _raw_dir(args.store) if args.call_model else None
     res = process(args.transcript, cursor_path, exclude_sessions=args.exclude_session or (),
                   call_model=args.call_model, raw_dir=raw)
     cands, cursor = res.pop("_cands", None), res.pop("_cursor", None)
@@ -1382,8 +1390,9 @@ def cmd_extract_segment(args):
     """시험 구간: 세그먼트 파일의 records(ref)만 골라 추출한다. mixed_records 는 모델에 주지 않는다.
     records 의 모든 레코드는 처리 결과(모델 입력 · 제외 범주)로 설명돼야 하며, 설명되지 않은 것은 실행을 막는다."""
     seg_path = Path(args.segment)
-    cand_path = outside_repo(args.candidates)
-    segments = json.loads(seg_path.read_text(encoding="utf-8"))
+    from record_store import record_file_path, store_root
+    cand_path = record_file_path(store_root(args.store), args.candidates)
+    segments =json.loads(seg_path.read_text(encoding="utf-8"))
     total = {"status": "planned", "segments": len(segments), "records": 0, "selected": 0,
              "mixed_records": 0, "read_excluded": [], "model_calls": 0}
     picked_all, explain, mixed_turns, skips_all, records_all, mixed_all = [], Counter(), [], {}, [], set()
@@ -1426,7 +1435,7 @@ def cmd_extract_segment(args):
     if args.call_model and gate_ok:
         speakers = [classify(t) for t in picked_all]
         cands, summ = _run_candidates(speakers, picked_all, True, subprocess.run, {"status": "planned"},
-                                      raw_dir=_raw_dir(args.raw_dir))
+                                      raw_dir=_raw_dir(args.store))
         total.update({k: v for k, v in summ.items() if k not in ("_prompt", "argv")})
         total["model_calls"] = summ.get("model_calls", 0)
         if cands is not None:
@@ -1709,27 +1718,51 @@ def attach_context(cands, segment_path):
     return out, dict(stats)
 
 
+def _manual_record(c):
+    """추출이 수동 확인으로 남긴 항목. 인용 없이 사람 확인 목록에만 든다(세지 않고 버리지 않는다)."""
+    key = hashlib.sha256(json.dumps(c, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:10]
+    return {"cand_id": f"MANUAL-{key}", "kind": c.get("kind") or "decision",
+            "summary": "(수동 확인 항목: 인용 없이 남김)", "speaker": [], "decider": {"kind": "unknown"},
+            "evidence": [{"ref": f"manual:{key}", "quote": None, "quote_verified": False}],
+            "created_at": c.get("created_at"),
+            "review": {"final": "human_check", "reason": "manual_check", "merge_to": None}}
+
+
 def cmd_review(args):
-    """점검 명령. 입력 후보 파일을 읽어 판정을 덧붙인 파일을 쓴다(저장소 밖). work-memory 는 건드리지 않는다.
-    --context-only 는 모델을 부르지 않고 앞뒤 글 연결만 확인한다."""
-    out = outside_repo(args.out)
-    cands = [json.loads(l) for l in Path(args.candidates).read_text(encoding="utf-8").splitlines() if l.strip()]
-    cands = [c for c in cands if c.get("status") != "manual_check"]
+    """점검 명령. 보관소의 후보 파일을 읽어 판정을 덧붙인 파일을 보관소 안에 쓴다. work-memory 는 건드리지 않는다.
+    기한(30일)이 지난 인용은 모델에 주지 않고 사람 확인으로 보낸다(사유 quote_expired, 인용 없음).
+    --context-only 는 모델을 부르지 않고 앞뒤 글 연결과 기한 상태만 숫자로 낸다."""
+    from record_store import _expiry_notice, now_utc, quote_alive, read_jsonl, record_file_path, store_root, write_records
+    root = store_root(args.store)
+    out = record_file_path(root, args.out)
+    src = record_file_path(root, args.candidates)
+    now = now_utc()
+    raw_cands = read_jsonl(src)          # "\n" 으로만 나눈다(splitlines 는 U+2028 등에서 줄을 깬다)
+    manual = [_manual_record(c) for c in raw_cands if c.get("status") == "manual_check"]
+    cands = [c for c in raw_cands if c.get("status") != "manual_check"]
     ctx_stats = {}
     if args.segment:
         cands, ctx_stats = attach_context(cands, args.segment)
+    alive = [c for c in cands if quote_alive(c, now)]
+    expired = []
+    for c in cands:
+        if quote_alive(c, now):
+            continue
+        c = json.loads(json.dumps(c))
+        for e in c.get("evidence") or []:
+            e["quote"] = None          # 기한 지난 인용은 어디에도 다시 쓰지 않는다
+            e["quote_expired"] = True
+        c["review"] = {"final": "human_check", "reason": "quote_expired", "merge_to": None}
+        expired.append(c)
+    _expiry_notice(len(expired))
     if args.context_only:
-        print(json.dumps({"candidates": len(cands), "context": ctx_stats}, ensure_ascii=False))
+        print(json.dumps({"candidates": len(cands), "context": ctx_stats, "expired": len(expired),
+                          "manual_check": len(manual)}, ensure_ascii=False))
         return 0
-    raw = _raw_dir(args.raw_dir) if (args.call_model and args.raw_dir) else None
-    recs, summ = review_candidates(cands, call_model=args.call_model, raw_dir=raw, batch=args.batch)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    if out.exists():
-        out.unlink()
-    with out.open("a", encoding="utf-8") as f:
-        for r in recs:
-            f.write(json.dumps(r, ensure_ascii=False) + "\n")
-    summ["context"] = ctx_stats
+    raw = _raw_dir(args.store) if args.call_model else None
+    recs, summ = review_candidates(alive, call_model=args.call_model, raw_dir=raw, batch=args.batch)
+    write_records(out, recs + expired + manual)
+    summ.update({"context": ctx_stats, "expired": len(expired), "manual_check": len(manual), "written": str(out)})
     print(json.dumps(summ, ensure_ascii=False))
     return 0
 
@@ -1763,12 +1796,16 @@ def review_report(recs):
 
 
 def cmd_review_report(args):
+    from record_store import read_jsonl
     out = outside_repo(args.out)
-    recs = [json.loads(l) for l in Path(args.reviewed).read_text(encoding="utf-8").splitlines() if l.strip()]
+    recs = read_jsonl(Path(args.reviewed))   # "\n" 으로만 나눈다
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(review_report(recs), encoding="utf-8")
     print(json.dumps({"written": str(out), "count": len(recs)}, ensure_ascii=False))
     return 0
+
+
+STORE_CMDS = ("store-add", "list", "show", "select", "values-template", "write", "prune")
 
 
 def main(argv=None):
@@ -1787,24 +1824,59 @@ def main(argv=None):
     x.add_argument("--candidates", required=True)
     x.add_argument("--exclude-session", action="append")
     x.add_argument("--call-model", action="store_true")
-    x.add_argument("--raw-dir", help="모델 원출력 폴더(저장소 밖, 700). 기본 ~/.cache/mso-transcript-record/raw")
+    x.add_argument("--store", help="보관소 폴더(기본 ~/.local/share/uug/record-candidates 또는 UUG_RECORD_STORE)")
     s = sub.add_parser("extract-segment")
     s.add_argument("--segment", required=True)
     s.add_argument("--candidates", required=True)
     s.add_argument("--call-model", action="store_true")
-    s.add_argument("--raw-dir", help="모델 원출력 폴더(저장소 밖, 700). 기본 ~/.cache/mso-transcript-record/raw")
+    s.add_argument("--store", help="보관소 폴더(기본 ~/.local/share/uug/record-candidates 또는 UUG_RECORD_STORE)")
     r = sub.add_parser("review")
     r.add_argument("--candidates", required=True)
     r.add_argument("--out", required=True)
     r.add_argument("--segment", help="앞뒤 글을 가져올 세그먼트 파일(records 안에서만)")
     r.add_argument("--context-only", action="store_true", help="모델 없이 앞뒤 글 연결만 확인")
     r.add_argument("--call-model", action="store_true")
-    r.add_argument("--raw-dir", help="모델 원출력 폴더(저장소 밖, 700)")
+    r.add_argument("--store", help="보관소 폴더(기본 ~/.local/share/uug/record-candidates 또는 UUG_RECORD_STORE)")
     r.add_argument("--batch", type=int, default=REVIEW_BATCH)
+    st = sub.add_parser("store-add", help="검토 결과 파일을 보관소 후보 목록에 더한다(같은 키는 한 번만)")
+    st.add_argument("--reviewed", required=True, help="review --out 으로 만든 파일(보관소 안)")
+    st.add_argument("--store")
+    ls = sub.add_parser("list", help="후보 목록: 사람 확인을 맨 위에, 종류별 묶음, 번호(#)로 고른다")
+    ls.add_argument("--store")
+    sh = sub.add_parser("show", help="후보 한 건. 인용은 기한(30일) 안일 때만 보인다")
+    sh.add_argument("--sid", type=int, required=True)
+    sh.add_argument("--store")
+    se = sub.add_parser("select", help="고른 번호만 선택으로 표시한다(일괄 선택 없음)")
+    se.add_argument("--ids", required=True, help="쉼표로 적은 번호(예: 3,5)")
+    se.add_argument("--off", action="store_true", help="선택 해제")
+    se.add_argument("--store")
+    vt = sub.add_parser("values-template", help="선택한 번호의 값 틀(values.json)을 보관소에 쓴다. 인용은 담지 않는다")
+    vt.add_argument("--ids", help="쉼표로 적은 번호(생략 시 선택된 번호)")
+    vt.add_argument("--store")
+    wr = sub.add_parser("write", help="선택한 후보를 대상 저장소 하나에 기록(기본은 미리 보기)")
+    wr.add_argument("--target-repo", required=True, help="대상 저장소(명시 필수)")
+    wr.add_argument("--values", help="번호별 값 파일(절대 경로, JSON). values-template 으로 틀을 만든다")
+    wr.add_argument("--scope", action="append", default=[], help="기록 범위(반복 가능, 여러 건에도 공통으로 쓸 수 있다)")
+    wr.add_argument("--rationale", help="user-decision·agent-decision 의 근거(선택 1건일 때만)")
+    wr.add_argument("--confidence", help="agent-decision 의 확신도 high|medium|low(선택 1건일 때만)")
+    wr.add_argument("--severity", help="issue-note 의 severity minor|major|critical(선택 1건일 때만)")
+    wr.add_argument("--root-cause", dest="root_cause", help="trouble-shooting 의 원인(선택 1건일 때만)")
+    wr.add_argument("--wm-node", help="wm_node.py 경로(없으면 UUG_WM_NODE, 설치된 스킬, 이웃, 모노레포 순서로 찾는다)")
+    wr.add_argument("--apply", action="store_true", help="실제로 쓴다(없으면 미리 보기)")
+    wr.add_argument("--store")
+    pr = sub.add_parser("prune", help="30일 지난 인용과 원출력 폴더를 지운다(기본은 미리 보기)")
+    pr.add_argument("--apply", action="store_true")
+    pr.add_argument("--store")
     rr = sub.add_parser("review-report")
     rr.add_argument("--reviewed", required=True)
     rr.add_argument("--out", required=True)
     args = ap.parse_args(argv)
+    here = str(Path(__file__).resolve().parent)     # python3 -I 에서도 같은 폴더의 record_store 를 찾는다(모든 명령)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    if args.cmd in STORE_CMDS:
+        from record_store import dispatch
+        return dispatch(args)
     return {"actor-check": cmd_actor_check, "enqueue": cmd_enqueue, "extract": cmd_extract,
             "extract-segment": cmd_extract_segment, "review": cmd_review,
             "review-report": cmd_review_report}[args.cmd](args)

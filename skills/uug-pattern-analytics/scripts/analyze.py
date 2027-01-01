@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "uug-grounding" / "
 def _read(src):
     raw = sys.stdin.read() if src == "-" else Path(src).read_text(encoding="utf-8")
     out = []
-    for line in raw.splitlines():
+    for line in raw.split("\n"):   # splitlines 는 U+2028 등에서도 줄을 나눠 JSONL 행이 깨진다
         line = line.strip()
         if not line:
             continue

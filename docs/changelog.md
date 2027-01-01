@@ -1,5 +1,20 @@
 # 변경 이력
 
+## v0.8.0 (2027-01-01) — 기록 후보 보관소와 소유자 선택 (uug-pattern-analytics 0.3.0)
+
+> 대화에서 뽑은 기록 후보를 저장소 밖 보관소에 두고, 소유자가 번호로 고른 것만 대상 저장소의 work-memory 에 쓴다. 인용은 200자 이하로 30일만 둔다.
+
+- **보관소** (`scripts/record_store.py`): 저장소 밖 로컬 폴더(기본 `~/.local/share/uug/record-candidates`, 폴더 700·파일 600). git 작업 트리 안과 심볼릭 링크 경로를 거부한다.
+- **인용 보관 기한**: 인용은 200자 이하로 자르고 잘림 표시(`quote_truncated`)를 남긴다. 30일 뒤 `prune` 이 비운다(미리 보기 기본, `--apply` 일 때만). 앞뒤 글과 파일 경로는 보관하지 않는다. 기한이 지난 인용은 검토에서 모델에 주지 않는다(사람 확인, 사유 `quote_expired`).
+- **목록·선택**: `list` 는 사람 확인을 맨 위에 두고 종류별로 묶는다. `select` 는 명시한 번호만 고른다(일괄 선택 없음).
+- **기록**: `write` 는 후보 종류별로 타입을 고른다. 소유자가 직접 말한 결정은 `user-decision`, 결정자가 에이전트이고 승인 주장 검토(q6)가 pass 인 결정은 처리 결과와 무관하게 `agent-decision`(근거·확신도 필요), 이슈는 `issue-note`, 해결은 `trouble-shooting`, 열린 질문은 본문 첫 줄 "열린 질문"을 단 `issue-note`(status open). `owner_confirmed: true` 는 소유자가 목록에서 그 번호가 자기 결정이라고 직접 확인했다는 뜻이며, 이때만 직접 발언이 없는 결정을 `user-decision` 으로 쓰고 본문에 그 사실을 남긴다. q6 가 fail·unsure 이거나 점검이 없는 에이전트 결정은 이 값 없이 쓰지 않는다. 목록의 결정 줄에는 결정자를 보인다. 값(scope·rationale·confidence·severity·root_cause)은 번호별 `--values` JSON 으로 준다(`values-template` 으로 틀을 만든다). 공통 플래그는 선택이 1건일 때만 받는다. `--allow-incomplete` 는 뺐다. 미리 보기는 쓰는 wm_node 경로와 출처를 보인다(`--wm-node` → `UUG_WM_NODE` → 설치된 스킬 → 이웃 → 모노레포 순. 명시한 경로가 없으면 오류). 쓴 뒤 대상 work-memory 를 `wm_node.py validate` 로 검사한다. 같은 후보는 두 번 쓰지 않는다.
+- **기록 경로 좁힘과 기한 정리 범위**: 인용이 담기는 파일(`--candidates`·`--out`·`--reviewed`)은 보관소 맨 위의 `*.jsonl` 만 받는다. 정리(`prune`)는 그 파일들의 인용을 모두 비우고, 끊긴 쓰기가 남긴 `*.jsonl.<8자리>.tmp` 도 지운다.
+- **줄 나눔 수정**: JSONL 은 `"\n"` 으로만 나눈다(보관소 읽기, `review`, `review-report`, `analyze`, `tag_targets`). 쓸 때는 U+2028·U+2029·U+0085 를 JSON 이스케이프로 적는다. 인용에 이 글자가 있어도 한 행이 깨지지 않는다.
+- **목록의 합침 줄**: 합침 대상은 후보 ID 가 아니라 목록 번호(`#번호`)로 보인다. 번호는 저장할 때 정한다(같은 키로 건너뛴 대상도 기존 번호를 쓴다). 대상이 목록에 없으면 `(목록에 없음: …)` 이라고 쓴다.
+- **판정 규칙·프롬프트(v3)는 바꾸지 않았다.** 목록의 묶음 표시만 더했다.
+- **알려진 한계**: 한 작업 시험에서 정답 34건 중 27건만 추출됐다(7건 놓침). 점검은 그중 2건을 더 버렸다. 한 작업만 시험했다.
+- 테스트: uug-pattern-analytics 219 passed (결정자×q6×owner_confirmed 표 테스트 포함) (`test_record_store.py`, `test_record_write.py`(값 파일·타입 매핑·wm_node 찾기·실제 wm_node 로 UD·AD·IN·TS·열린 질문 기록과 validate·중간 실패 뒤 재실행), `test_store_paths.py`(받는 경로 좁힘·U+2028 회귀·합침 줄·경로별 정리) 신규, 나머지는 기존 테스트 갱신). uug-grounding 의 `tests/test_orca_input.py` 는 그대로 통과한다.
+
 ## v0.7.0 (2027-01-01) — Orca 입력 판정과 기본 프로젝트 침묵
 
 > Orca 가 보내는 입력(작업자 지시, 소유자 발화, 카드 응답, 예약 알림)을 발화자별로 나눠 판정한다. 소유자 발화가 아닌 입력에 저장소 지침을 넣지 않는다. 작업 위치가 봇 기본 프로젝트와 같으면 침묵한다.
